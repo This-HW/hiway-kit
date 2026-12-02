@@ -18,6 +18,10 @@ size: large
   - `--ref` 는 40자 sha 만 받는다 `[researched: hermes_cli/plugins_cmd_git.py:104-108 @352b249, 2]`
 - **`plugins/common` 은 이번 작업에서 한 바이트도 바꾸지 않는다** `[confirmed: 판정 D3 H0]`
   - 바꾸면 `directory` 에 새 커밋이 생겨, 사람 심사 중인 v5.9.1 이 대체된다
+
+    > [정정 2026-12-02] 11월 24일 [포털 기록](../../marketplace-submission.md#현재-상태--채널별-요약-배포-상태의-정본)에는 두 버전의 심사 상태가 함께 표시됐다.
+    > 새 버전이 v5.9.1 심사나 대기 순번에 미치는 영향은 미확인이다.
+
   - 그래서 플러그인 버전 올림도 CHANGELOG 릴리스 항목도 이번에는 없다. 스크립트·문서 변경은 다음 릴리스의 CHANGELOG 에 묶는다
 - **Hermes 판 내용** `[confirmed: 판정 D2]`
   - 싣는 것: 스킬 15종(`harness-export`·`skill-forge` 제외), `agents/`·`rules/`·`tools/`·`.claude-plugin/plugin.json`

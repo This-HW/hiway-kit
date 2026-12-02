@@ -5,10 +5,10 @@ as_of: 2026-11-24
 
 # Hermes Agent × hiway-kit — 통합 보고서
 
-- 작성 2026-11-24, 통합: plan-control 세션(Claude Opus 5.5)
+- 작성 2026-11-24, 통합: plan-control 세션
 - 원 보고서(독립 조사, 서로 열람 안 함):
-  - `claude-report.md` — Claude Opus high, Orca task `task_5200402aea41`
-  - `codex-report.md` — Codex gpt-6.2-sol xhigh, Orca task `task_6f0770402e63`
+  - `claude-report.md` — Claude Code 조사
+  - `codex-report.md` — Codex 조사
 - 두 조사 모두 같은 스냅샷을 읽었다: `NousResearch/hermes-agent` @ `352b249`(main, 2026-11-23), stable v0.23.3, 킷 `5164e82`(v5.9.1)
 - 두 조사 모두 **소스·문서만 읽었다.** Hermes 설치·실행은 하지 않았다. 아래 판정은 전부 런타임 미실측이다
 

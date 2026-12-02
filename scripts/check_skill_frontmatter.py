@@ -7,9 +7,9 @@
 
 스킬 frontmatter 의 `effort` 는 스킬을 로드한 **세션 자체의** effort 를 덮어쓴다 —
 에이전트처럼 별도 컨텍스트에서 도는 것이 아니다. 양성 대조 `[confirmed 2026-09-27]`:
-같은 프롬프트·`--effort high` 로 (A) 스킬 없이 → 3턴 모두 high, (B) `effort: medium`
-스킬을 로드 → 로드 이후 세션 끝까지 **medium**. W-045 워커 전원이 `--effort high` 로
-떴는데 `child-session`(`effort: medium`) 로드 직후부터 조용히 medium 으로 돌았다.
+같은 프롬프트·`--effort <a>` 로 비교했다. 스킬이 없는 대조군은 `<a>` 를 유지했다.
+`effort: <b>` 스킬을 로드한 세션에는 직후부터 끝까지 `<b>` 가 적용됐다. W-045 워커
+전원도 `child-session` 을 로드한 직후 effort 가 조용히 바뀌었다.
 
 방향은 양쪽이다 — `medium` 스킬은 세션을 몰래 낮추고, `max` 스킬은 세션 끝까지
 max 로 올려 비용을 쓴다. 어느 쪽이든 **킷이 사용자 설정을 덮어쓰는 것**이고,

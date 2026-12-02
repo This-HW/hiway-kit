@@ -245,6 +245,10 @@ native ID 전량 목록은 비구조화 inspect 출력으로 얻지만 안정된
    조사용 브랜치로 Claude 디렉토리 Validate를 먼저 돌려 새 도구 귀속 보류가 없는지 확인한다.
    현재 진행 중인 이전 릴리스 심사는 main 재스캔으로 대체될 수 있으므로 main push 시점은
    그 판정 상태를 보고 plan-control이 정한다. 구현·검수는 기다리지 않고 진행한다.
+
+   > [정정 2026-12-02] 11월 24일 [포털 기록](../../marketplace-submission.md#현재-상태--채널별-요약-배포-상태의-정본)에는 두 버전의 심사 상태가 함께 표시됐다.
+   > 새 스캔이 기존 심사나 대기 순번에 미치는 영향은 미확인이다.
+
    검수본과 배포 plugins 트리 동일성·fresh gate를 확인한 뒤 plan-control이 배포를 진행한다.
    docs/marketplace-submission.md는 건드리지 않는다.
 

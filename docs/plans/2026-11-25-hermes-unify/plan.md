@@ -15,7 +15,9 @@ size: medium
     - 전환 커밋을 별도 브랜치 `This-HW/hermes-unify` 에 만든다
     - 핵심 가정을 샌드박스에서 실측한다
   - **main 적용**은 Claude 디렉토리 v5.9.1 심사가 끝나거나 Verified 가 승인된 뒤에 한다
-  - 적용 전까지 `plugins/common` 은 바꾸지 않는다. 바꾸면 심사 중인 v5.9.1 이 대체된다
+  - 적용 전까지 `plugins/common` 은 바꾸지 않는다. 새 `directory` 커밋은 스캔 대상이 된다. 사람 심사는 별도 단계다.
+    11월 24일 [포털 기록](../../marketplace-submission.md#현재-상태--채널별-요약-배포-상태의-정본)에는 두 버전의 심사 상태가 함께 표시됐다.
+    새 버전이 v5.9.1 심사나 대기 순번에 미치는 영향은 미확인이다.
 - **업계 근거**:
   - Hermes 공식 카탈로그 2,632건 중 96.3% 가 기본 브랜치에서 배포한다. 배포용 브랜치를 쓰는 곳은 약 1%(eachlabs `dist/hermes`, Kinprove 등)다. 별 수 상위 40개는 전부 기본 브랜치다 `[researched: hermes-agent plugin-catalog @4c84e786 전수, 2026-11-25]`
   - 유명 멀티 하네스 저장소 13곳(superpowers·ECC·addyosmani·figma·context7 등) 중 하네스별 배포 브랜치는 0곳이다. obsidian-skills·NVIDIA/skills 는 한 폴더에 AP v1 `plugin.json` + `.claude-plugin/` 등 + `skills/` 를 함께 둔다 `[researched: gh api, 2026-11-25]`

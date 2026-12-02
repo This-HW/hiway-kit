@@ -28,6 +28,9 @@ size: medium
   **main push 는 디렉토리 v5.7.1 판정 직후** `fd7d612`(C/C++ 완결성 수정)과 함께 5.7.2 로 낸다. 지금 push 하면
   `directory` 브랜치가 재생성돼 심사 중인 v5.7.1 을 대체한다. 피드백 제공자는 디렉토리 사용자이고 v5.7.1 은 무훅이라
   승인되는 순간 훅 불편이 사라진다.
+
+  > [정정 2026-12-02] 11월 24일 [포털 기록](../../marketplace-submission.md#현재-상태--채널별-요약-배포-상태의-정본)에는 두 버전의 심사 상태가 함께 표시됐다.
+  > 새 버전이 v5.7.1 심사나 대기 순번에 미치는 영향은 미확인이다.
 - ruff 동의 신호 = 파일에서 레포 루트까지의 `ruff.toml`·`.ruff.toml`·`[tool.ruff` 를 가진 `pyproject.toml`.
   전역 `~/.config/ruff/ruff.toml`(setup.sh 가 설치)은 동의로 보지 않는다 — 남의 레거시 레포를 다시 포맷하는 것은
   설치 경로와 무관하게 결함이다. 3.9 floor 라 `tomllib` 없이 줄 앵커 정규식으로 찾는다.
@@ -45,8 +48,7 @@ size: medium
 - 범위 밖(후속 후보): 계획 파일 위치 설정, 주입량 축소, prompt 형 훅으로 디렉토리판 민감 경로 보호 복원.
 
 - 사용자(2026-11-09, 자문 취합 후): 5.7.2 범위 확대 — *"당연히 함께 넣어야지"*. 행동 eval 은 *"필요하다면
-  해야하는거고"*, 원격 probe 브랜치는 *"필요없다면 없애버려"*(삭제 완료). 자문 2건(Claude Opus xhigh·Codex
-  gpt-6.1-sol max)을 취합했다.
+  해야하는거고"*, 원격 probe 브랜치는 *"필요없다면 없애버려"*(삭제 완료). 독립 자문 2건(Claude Code·Codex)을 취합했다.
   확대분: plan-task 위치·승인 게이트, write-tests 기존 배치, sync-docs 기존 문서·지침 파일 지정 시만,
   verify-code 무설치, pre-commit 동의·부분 스테이징, 원장 자동 이관 제거·비-git 무기록, prettier 설정 조건,
   checklist 봉쇄, 정책 `docs/conventions/consumer-footprint.md`, 게이트 §30, eval `path_absent`·`glob_contains`.
