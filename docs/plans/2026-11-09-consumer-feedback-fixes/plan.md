@@ -1,8 +1,8 @@
 ---
 title: "외부 설치 피드백 반영 — ruff 훅 동의 조건·민감 경로 오탐·훅 끄기 스위치·지침 우선순위"
-status: current
-execution_status: in-progress
-as_of: 2026-11-09
+status: done
+execution_status: done
+as_of: 2026-12-01
 created: 2026-11-09
 size: medium
 ---
@@ -144,3 +144,15 @@ size: medium
 - 부수 발견: 지운 setup 폴더의 `ruff.toml` 이 그 폴더의 가장 가까운 ruff 설정이라 `session-check.py` 는
   루트 룰셋(lint-single-ruleset)을 받지 않고 있었다. 지우자 EXE001·UP036·UP031 이 드러나 고쳤다(실행 비트, 하한
   검사 예외 표시, f-string).
+
+## 종료 메모 — 2026-12-01
+
+- 실린 릴리스: **v5.8.0**(`1378338`, "release: prepare 5.8.0"). 위에서 5.7.2 로 계획한 묶음(이 수정 + `fd7d612`)은
+  5.7.2 태그 없이 5.8.0 에 실렸다 — 브랜치 커밋(`663a712`·`bf4dbcc`·`fd7d612`)은 main 의 조상이 아니고 그 릴리스
+  커밋에 합쳐졌다. CHANGELOG 5.8.0 의 `HIWAY_KIT_DISABLE_HOOKS`·ruff 동의 조건·gofmt/rustfmt 조건이 이 계획의
+  결과다. 2026-12-01 평의회 검토(Review-Claude·Review-Codex)의 판정에 따라 `status: done`·`execution_status: done`
+  으로 닫는다. 「검증 결과」의 "남은 것: main push 는 디렉토리 v5.7.1 판정 뒤"는 당시 결정 그대로 둔다.
+- 남은 미확인·후속(이 계획에서 하지 않는다):
+  - Codex 에서의 훅 끄기 스위치 동작 — 「검증 결과」에서 미검증으로 남겼고 독립 확인이 없다
+  - 실제 rustfmt 바이너리로의 확인 — CHANGELOG 5.8.0 대로 대역 바이너리로만 검사했다
+  - 「후속 후보」의 비밀 저장소 목록 평가, 디렉토리판(무훅)에서 prompt 형 훅으로 민감 경로 보호를 되살리는 안

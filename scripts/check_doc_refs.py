@@ -34,8 +34,10 @@ fail.** 분기가 없다 — 항상 돈다(`docs/conventions/warning-signal.md` 
 
 새 문서는 기본으로 검사 대상이다. 빠지는 것은 정당화된 아래뿐이다.
 
-- **지위** — frontmatter `status: historical | superseded` 인 문서(`docs/conventions/` 문서 지위 스키마,
-  스펙 D0-2). 시점 고정 기록은 *그때의* 경로를 쓰는 것이 정확하다.
+- **지위** — frontmatter `status: historical | superseded` 인 문서와, 계획 파일
+  (`docs/plans/<YYYY-MM-DD>-<slug>/plan.md`)의 `status: done`(문서 지위 스키마 — SSOT 는
+  `check_doc_status.py` 의 `frozen_document()`, 스펙 D0-2). §28 과 **같은 최상위 status 파싱 결과**를 쓰고,
+  status 표기가 모호한 계획 파일은 제외하지 않는다. 시점 고정 기록은 *그때의* 경로를 쓰는 것이 정확하다.
 - **`CHANGELOG.md`·`docs/CHANGELOG-archive.md`** — 옛 경로가 사실로서 적힌다.
 - **`evals/scenarios/`** — 의도적으로 틀린 코드를 담은 픽스처다.
 - **펜스 코드블록** — 예시·출력·트리 그림이다. 실재를 주장하지 않는다.
@@ -80,6 +82,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from check_doc_status import frozen_document
 from git_tracked import SkipTally, tracked_files
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -91,8 +94,9 @@ PLUGIN_ROOT_REL = "plugins/common/"
 #: 파일 통째 제외 — 정당화된 것만(위 독스트링 참조).
 EXCLUDE_FILES = frozenset({"CHANGELOG.md", "docs/CHANGELOG-archive.md"})
 EXCLUDE_PREFIXES = ("evals/scenarios/",)
-#: 지위 때문에 빠지는 값(스펙 D0-2). 문서 지위 스키마의 SSOT 는 check_doc_status.py.
-SKIPPED_STATUSES = frozenset({"historical", "superseded"})
+#: 지위 때문에 빠지는 문서(스펙 D0-2)는 `frozen_document()` 가 가른다 — 문서 지위 스키마와 status 파싱의 SSOT 는
+#: check_doc_status.py 다. 값 집합도 파서도 여기 다시 두지 않는다 — 예전에 두 게이트가 각자 status 를 읽어
+#: (여기는 첫 값, §28 은 마지막 값) 키가 중복된 계획에서 서로 다른 지위를 봤다.
 
 #: (문서, 참조 문자열) 쌍 예외. 값은 **이유** — 이유 없는 예외는 두지 않는다.
 ALLOWED_REFS: dict[tuple[str, str], str] = {
@@ -193,7 +197,6 @@ FIX_DIAGRAM_SKILL = (
 )
 FIX_DIAGRAM_COUNT = "도식에는 개수를 넣지 않는다 — 개수는 check_doc_counts.py 가 지키는 README 표에만 둔다"
 FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
-STATUS_RE = re.compile(r"^status:[ \t]*(\S+)[ \t]*$", re.MULTILINE)
 BUILTINS = frozenset(dir(builtins))
 
 
@@ -277,14 +280,6 @@ def _norm(parts: list[str]) -> str | None:
         else:
             out.append(p)
     return "/".join(out)
-
-
-def _doc_status(text: str) -> str | None:
-    fm = FRONTMATTER_RE.match(text)
-    if fm is None:
-        return None
-    m = STATUS_RE.search(fm.group(1))
-    return m.group(1).strip("\"'") if m else None
 
 
 def _bases(doc: str) -> list[list[str]]:
@@ -552,7 +547,7 @@ def main() -> int:
         except UnicodeDecodeError:
             skipped.add(rel, "비-UTF-8", "문서가 아니다")
             continue
-        if _doc_status(text) in SKIPPED_STATUSES:
+        if frozen_document(rel, text, REPO_ROOT / rel):
             by_status += 1
             continue
         checked += 1

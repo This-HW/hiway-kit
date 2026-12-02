@@ -1,8 +1,8 @@
 ---
 title: "공개 저장소의 개인 환경 경로 정리"
-status: historical
+status: done
 execution_status: done
-as_of: 2026-11-27
+as_of: 2026-12-01
 created: 2026-11-27
 size: medium
 ---

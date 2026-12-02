@@ -1,8 +1,8 @@
 ---
 title: "JSON 형식 AST 규칙 preview와 snapshot 없는 rule-test"
-status: current
-execution_status: in-progress
-as_of: 2026-11-05
+status: done
+execution_status: done
+as_of: 2026-12-01
 created: 2026-11-05
 size: medium
 ---
@@ -339,3 +339,17 @@ UTF-8 바이트·시작/끝 byteOffset·ruleId 순으로 정렬한 뒤 limit를 
 아직 배포하지 않은 초안 커밋은 로컬 증거 ref로 보존하고 5.7.0 단일 행동 변경 커밋으로
 amend하기로 합의했다. 새 frozen HEAD의 fresh 전체 게이트·행동 eval·독립 최종 판정은
 이 변경 뒤 다시 수행하며, 통과하기 전 완료나 릴리스 준비를 주장하지 않는다.
+
+## 종료 메모 — 2026-12-01
+
+- 실린 릴리스: **v5.7.0**(`9d797ce`). 이 계획의 구현 커밋 `a80c3b4` 를 처음 포함한 태그가 v5.7.0 이고, CHANGELOG
+  5.7.0 의 "Added — Contextual AST rule previews and snippet tests" 가 그 변경이다. `checklist.json` D1~D3 은 전부
+  pass 다. 2026-12-01 평의회 검토(Review-Claude·Review-Codex)의 판정에 따라 `status: done`·`execution_status: done`
+  으로 닫는다.
+- 위 마지막 문단("새 frozen HEAD 의 fresh 전체 게이트·행동 eval·독립 최종 판정을 다시 수행")의 **결과는 이 파일에
+  기록되지 않았다.** 종료 근거는 v5.7.0 릴리스와 그 CI 이며, 그 세 가지의 원문 기록은 여기 없다는 사실을 그대로 남긴다.
+- 남은 미확인·후속(이 계획에서 하지 않는다):
+  - 비차단 잔여 LOW 5건 — 위 「수정 delta 독립 재검수」의 (1)~(5)
+  - 기존 pattern 모드 결과 순서의 비결정성 여부(「Python 런타임 대조와 최종 게이트 보정」)
+  - 디렉토리 채널: 5.9.1 부터 디렉토리 축소판은 code-intel 을 싣지 않는다 — 이 기능은 직접 마켓플레이스 설치에만 있다
+  - 「후속으로 이월」의 항목(네이티브 LSP 우선 안내, browser, rename 자동 적용 등)은 그대로 남는다

@@ -1,8 +1,8 @@
 ---
 title: "Hermes 판 — H0 문서·비활성 타겟, 판 빌더, H1 격리 실측"
-status: current
+status: done
 execution_status: done
-as_of: 2026-11-24
+as_of: 2026-12-01
 created: 2026-11-24
 size: large
 ---

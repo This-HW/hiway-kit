@@ -349,6 +349,8 @@ hdr "8. Durable checklist 완료 게이트 (활성 계획)"
 # 기록이라 검사하지 않는다. status 판정은 session-start 의 frontmatter 파서를 그대로 쓴다
 # (주석째 복사된 `status: done  # ...` 도 done). plan.md 부재·손상·파서 로드 실패처럼
 # done 이라고 **확정할 수 없으면 활성으로 보고 검사한다**(조용한 skip 금지 — fail-closed).
+# 이 레포에서는 done 계획의 checklist 도 §28(check_doc_status.py)이 같은 helper 로 검사한다 — CI 에도
+# 걸리게 하려고 거기 둔다(이 §8 은 CI 에서 돌지 않는다). 킷 설계대로 여기서는 done 을 건너뛴다.
 # status exit: 0=전항목pass 1=미완/손상 3=진짜 부재(skip). helper가 없는데 checklist는
 # 있으면 fail-closed(적대적 리뷰: helper 삭제 시 미완이 green 되던 false-green 차단).
 CL_HELPER="plugins/common/tools/checklist.py"
@@ -848,7 +850,8 @@ hdr "27. 문서 참조 실재 — 링크·@import·백틱 경로·파일명·함
 # 문서가 가리키는 대상이 사라져도 아무 게이트도 보지 않던 구멍을 막는다 — 전수 감사가 33/0
 # green 인 채로 P0 급 사실 오류 9건(지워진 터널 스크립트, 옮겨진 훅 스크립트 경로 …)을 냈다.
 # 판정은 scripts/check_doc_refs.py 가 단일 소스 — CI(validate.yml)와 동일 스크립트. 시점 고정
-# 기록은 frontmatter `status: historical|superseded` 로 제외한다(스펙 D0-2). 이 검사가 도는 조건:
+# 기록은 frontmatter `status: historical|superseded`(계획 파일 docs/plans/<날짜>-<slug>/plan.md 는
+# `done` 도 — check_doc_status.is_frozen)로 제외한다(스펙 D0-2). 이 검사가 도는 조건:
 # 제외를 뺀 모든 추적 마크다운에 대해 항상(분기 없음).
 if python3 scripts/check_doc_refs.py; then
   green "문서 참조 전부 실재 (check_doc_refs.py — CI와 단일 소스)"
@@ -857,7 +860,8 @@ else
 fi
 
 hdr "28. 문서 지위 스키마 + 살아있는 문서의 낡은 토큰·표 열 수"
-# docs/**/*.md 는 frontmatter 에 status(current|historical|proposal|superseded)·as_of 가 있어야
+# docs/**/*.md 는 frontmatter 에 status(current|historical|proposal|superseded — 계획 파일은 current|proposal|done,
+# 훅과 같게 읽히는 표기만, done 이면 checklist 전항목 pass)·as_of 가 있어야
 # 하고, current 문서와 docs/ 밖 살아있는 문서는 제거된 이름(docs/works·work.sh·W-0xx·구 경로·구
 # 플러그인 이름)과 GFM 표 열 수 불일치가 없어야 한다. 판정은 scripts/check_doc_status.py 가 단일
 # 소스 — CI(validate.yml)와 동일 스크립트. 이 검사가 도는 조건: 항상(분기 없음).
