@@ -254,7 +254,7 @@ def test_source_other_than_head_with_changed_excluded_files(repo: Path) -> None:
 
 
 def test_docs_only_change_makes_no_new_commit(repo: Path) -> None:
-    """디렉토리는 추적 브랜치의 새 커밋마다 재스캔하고 심사 중 버전을 대체한다 — 문서만 바뀌면 갱신하지 않는다."""
+    """문서만 바뀐 원본 커밋으로 디렉토리 브랜치를 갱신하지 않는다."""
     mod.main(["--write", "--repo", str(repo)])
     first = _git(repo, "rev-parse", "directory")
     (repo / "docs").mkdir()

@@ -142,7 +142,7 @@ def test_local_prettier_binary_without_config_leaves_files_alone(tmp_path):
 # ── git pre-commit: 동의 없는 수정·재스테이징 금지 ───────────────────
 
 
-def _pre_commit_fixture(tmp_path):
+def _pre_commit_fixture(tmp_path, path="job.py"):
     env = _env(tmp_path)
     repo = _repo(tmp_path, env)
     bin_dir = tmp_path / "bin"
@@ -151,9 +151,10 @@ def _pre_commit_fixture(tmp_path):
               'fix=0\nfor a in "$@"; do [ "$a" = "--fix" ] && fix=1; f="$a"; done\n'
               '[ "$fix" = 1 ] && printf "# fixed\\n" >> "$f"\nexit 0\n')
     env = {**env, "PATH": f"{bin_dir}:{env['PATH']}"}
-    src = repo / "job.py"
+    src = repo / path
+    src.parent.mkdir(parents=True, exist_ok=True)
     src.write_text("x = 1\n")
-    _git(repo, env, "add", "job.py")
+    _git(repo, env, "add", "--", path)
     _git(repo, env, "commit", "-q", "-m", "init")
     return env, repo, src
 
@@ -176,25 +177,29 @@ def test_pre_commit_does_not_touch_a_project_without_ruff_config(tmp_path):
     assert _staged_blob(repo, env, "job.py") == "x = 1\ny = 2\n"
 
 
-def test_pre_commit_never_restages_a_partially_staged_file(tmp_path):
-    env, repo, src = _pre_commit_fixture(tmp_path)
+@pytest.mark.parametrize("path", ["job.py", "folder\n/job\t.py"])
+def test_pre_commit_never_restages_a_partially_staged_file(tmp_path, path):
+    env, repo, src = _pre_commit_fixture(tmp_path, path)
     (repo / "ruff.toml").write_text("")
     src.write_text("x = 1\ny = 2\n")
-    _git(repo, env, "add", "job.py")
+    _git(repo, env, "add", "--", path)
     src.write_text("x = 1\ny = 2\nnot_ready = 3\n")  # 일부러 스테이징하지 않은 줄
-    _run_pre_commit(repo, env)
-    assert _staged_blob(repo, env, "job.py") == "x = 1\ny = 2\n"
+    result = _run_pre_commit(repo, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _staged_blob(repo, env, path) == "x = 1\ny = 2\n"
     assert src.read_text() == "x = 1\ny = 2\nnot_ready = 3\n"
 
 
-def test_pre_commit_still_fixes_a_fully_staged_file_in_a_ruff_project(tmp_path):
+@pytest.mark.parametrize("path", ["job.py", "folder\n/job\t.py"])
+def test_pre_commit_still_fixes_a_fully_staged_file_in_a_ruff_project(tmp_path, path):
     """양성 대조 — ruff 를 쓰는 프로젝트에서 통째로 스테이징한 파일은 예전처럼 고쳐 재스테이징한다."""
-    env, repo, src = _pre_commit_fixture(tmp_path)
-    (repo / "ruff.toml").write_text("")
+    env, repo, src = _pre_commit_fixture(tmp_path, path)
+    (src.parent / "ruff.toml").write_text("")
     src.write_text("x = 1\ny = 2\n")
-    _git(repo, env, "add", "job.py")
-    _run_pre_commit(repo, env)
-    assert _staged_blob(repo, env, "job.py") == "x = 1\ny = 2\n# fixed\n"
+    _git(repo, env, "add", "--", path)
+    result = _run_pre_commit(repo, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _staged_blob(repo, env, path) == "x = 1\ny = 2\n# fixed\n"
 
 
 # ── 상태 파일은 정해진 자리 밖으로 나가지 않는다 ─────────────────────
@@ -575,3 +580,78 @@ def test_setup_sh_rejects_ambiguous_uninstall_flags(tmp_path, args):
     assert r.returncode == 1
     assert not (repo / ".git" / "hooks" / "pre-commit").exists()  # 설치로 넘어가지 않았다
     assert _claude_calls(env) == []
+
+
+# ── setup.sh --help 와 marketplace add 실패 구분 (release-1214 FX2) ─────────────
+
+
+def test_setup_sh_help_prints_usage_and_writes_nothing(tmp_path):
+    env = _setup_env(tmp_path)
+    repo = _repo(tmp_path, env)
+    for flag in ("--help", "-h"):
+        result = _run_setup(repo, env, flag)
+        assert result.returncode == 0, result.stdout + result.stderr
+        for option in ("--force", "--status", "--migrate", "--uninstall", "--dry-run"):
+            assert option in result.stdout, (flag, option)
+    assert not (Path(env["HOME"]) / ".claude").exists()
+    assert not (repo / ".git" / "hooks" / "pre-commit").exists()
+
+
+def _marketplace_env(tmp: Path, add_body: str, list_body: str = "echo '[]'") -> dict:
+    """마켓 등록·조회 결과를 제어하고 플러그인 설치는 성공하는 가짜 CLI."""
+    fake = tmp / "fakebin"
+    _fake_bin(fake, "claude",
+              'case "$1 $2 $3" in\n'
+              f"  'plugin marketplace add') {add_body} ;;\n"
+              f"  'plugin marketplace list') {list_body} ;;\n"
+              "esac\nexit 0\n")
+    return _env(tmp, PATH=f"{fake}:/usr/bin:/bin")
+
+
+_DECLARED_MARKETPLACE = (
+    "echo '✘ Failed to add marketplace: Cannot add marketplace \"hiway-kit\": its source doesn'\\''t"
+    " match its extraKnownMarketplaces entry in user or managed settings; add it from the source that"
+    " entry lists, or change the entry.' >&2\nexit 1\n"
+)
+
+
+def test_setup_sh_treats_an_already_declared_marketplace_as_normal(tmp_path):
+    """Claude Code 2.1.346 — 같은 이름의 마켓이 다른 출처 표기로 선언돼 있으면 add 가 rc 1 이다.
+    설치는 기존 출처로 이어지므로 실패가 아니라 안내로 보여 준다."""
+    env = _marketplace_env(
+        tmp_path, _DECLARED_MARKETPLACE, """echo '[{"name":"hiway-kit","source":"directory"}]'"""
+    )
+    result = _run_setup(_repo(tmp_path, env), env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "이미 선언" in result.stdout
+    assert "marketplace add 실패" not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("list_body", [
+    "echo '[]'",
+    """echo '[{"name":"hiway-kit-other","source":"directory"}]'""",
+    """echo '[{"name":"hiway-kit"}]'; exit 3""",
+    "echo 'invalid list response'",
+])
+def test_setup_sh_requires_exact_registered_marketplace(tmp_path, list_body):
+    env = _marketplace_env(tmp_path, _DECLARED_MARKETPLACE, list_body)
+    result = _run_setup(_repo(tmp_path, env), env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "이미 선언" not in result.stdout
+    assert "marketplace add 실패 (rc=1)" in result.stderr
+
+
+def test_setup_sh_shows_status_and_guidance_without_raw_marketplace_failure(tmp_path):
+    mailbox = "@".join(("sample.person", "mailbox.io"))
+    account = "placeholder-account"
+    env = _marketplace_env(
+        tmp_path,
+        f'printf "%s\\n" "✘ network unreachable for $HOME/{account} ({mailbox})" >&2\nexit 1\n',
+    )
+    result = _run_setup(_repo(tmp_path, env), env)
+    assert "marketplace add 실패 (rc=1)" in result.stderr
+    assert "claude plugin marketplace list" in result.stderr
+    assert "claude plugin marketplace add This-HW/hiway-kit" in result.stderr
+    assert env["HOME"] not in result.stdout + result.stderr
+    assert mailbox not in result.stdout + result.stderr
+    assert account not in result.stdout + result.stderr

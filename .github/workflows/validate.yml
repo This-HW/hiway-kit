@@ -201,6 +201,14 @@ jobs:
         # zero-width·bidi·tag 문자는 리뷰 화면에 보이지 않고 모델은 읽는다. 실패 줄은 file:line:col U+XXXX 만 찍는다.
         run: python3 scripts/check_unicode_safety.py
 
+      - name: Archify diagram text and artifact drift (§32)
+        # 이 검사가 도는 조건: 항상 — Git 추적 도식과 Markdown의 SVG 이미지 전량을 확인한다.
+        run: python3 scripts/check_archify_diagrams.py
+
+      - name: Local environment traces in tracked text (§33)
+        # 이 검사가 도는 조건: 항상 — Git이 추적하는 텍스트와 심링크 대상을 검사한다.
+        run: python3 scripts/check_local_traces.py
+
       - name: Security scan (gitleaks — 범위 안의 모든 커밋)
         # gitleaks-action 은 push 에서 `--no-merges --first-parent` 로 스캔했다 — `--no-ff` 로
         # 병합한 옆가지 커밋은 **한 번도 스캔되지 않았다**(2026-09-27 실측: main 의 49커밋,
@@ -297,8 +305,15 @@ jobs:
           GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          DIRECTORY_HOLD: ${{ vars.DIRECTORY_HOLD }}
         run: |
           set -euo pipefail
+          # 보류 스위치 — 저장소 변수가 비어 있지 않으면(값의 뜻은 풀이하지 않는다) 갱신하지 않는다.
+          # 작업을 건너뛰지 않고 경고를 남긴다: 풀기를 잊으면 디렉토리 사용자만 낡은 버전에 남는다.
+          if [ -n "$DIRECTORY_HOLD" ]; then
+            echo "::warning title=directory branch held::DIRECTORY_HOLD is set - the directory branch was not updated. Delete the repository variable to resume on the next main push."
+            exit 0
+          fi
           if git ls-remote --exit-code --heads origin directory >/dev/null; then
             git fetch --no-tags origin directory:refs/heads/directory
           fi

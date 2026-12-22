@@ -1,8 +1,8 @@
 ---
 title: "외부 설치 피드백 반영 — ruff 훅 동의 조건·민감 경로 오탐·훅 끄기 스위치·지침 우선순위"
-status: current
-execution_status: in-progress
-as_of: 2026-11-09
+status: done
+execution_status: done
+as_of: 2026-12-01
 created: 2026-11-09
 size: medium
 ---
@@ -28,6 +28,9 @@ size: medium
   **main push 는 디렉토리 v5.7.1 판정 직후** `fd7d612`(C/C++ 완결성 수정)과 함께 5.7.2 로 낸다. 지금 push 하면
   `directory` 브랜치가 재생성돼 심사 중인 v5.7.1 을 대체한다. 피드백 제공자는 디렉토리 사용자이고 v5.7.1 은 무훅이라
   승인되는 순간 훅 불편이 사라진다.
+
+  > [정정 2026-12-02] 11월 24일 [포털 기록](../../marketplace-submission.md#현재-상태--채널별-요약-배포-상태의-정본)에는 두 버전의 심사 상태가 함께 표시됐다.
+  > 새 버전이 v5.7.1 심사나 대기 순번에 미치는 영향은 미확인이다.
 - ruff 동의 신호 = 파일에서 레포 루트까지의 `ruff.toml`·`.ruff.toml`·`[tool.ruff` 를 가진 `pyproject.toml`.
   전역 `~/.config/ruff/ruff.toml`(setup.sh 가 설치)은 동의로 보지 않는다 — 남의 레거시 레포를 다시 포맷하는 것은
   설치 경로와 무관하게 결함이다. 3.9 floor 라 `tomllib` 없이 줄 앵커 정규식으로 찾는다.
@@ -45,8 +48,7 @@ size: medium
 - 범위 밖(후속 후보): 계획 파일 위치 설정, 주입량 축소, prompt 형 훅으로 디렉토리판 민감 경로 보호 복원.
 
 - 사용자(2026-11-09, 자문 취합 후): 5.7.2 범위 확대 — *"당연히 함께 넣어야지"*. 행동 eval 은 *"필요하다면
-  해야하는거고"*, 원격 probe 브랜치는 *"필요없다면 없애버려"*(삭제 완료). 자문 2건(Claude Opus xhigh·Codex
-  gpt-6.1-sol max)과 취합본: `~/.local/share/hiway-kit/consult/2026-11-09-consumer-footprint/`.
+  해야하는거고"*, 원격 probe 브랜치는 *"필요없다면 없애버려"*(삭제 완료). 독립 자문 2건(Claude Code·Codex)을 취합했다.
   확대분: plan-task 위치·승인 게이트, write-tests 기존 배치, sync-docs 기존 문서·지침 파일 지정 시만,
   verify-code 무설치, pre-commit 동의·부분 스테이징, 원장 자동 이관 제거·비-git 무기록, prettier 설정 조건,
   checklist 봉쇄, 정책 `docs/conventions/consumer-footprint.md`, 게이트 §30, eval `path_absent`·`glob_contains`.
@@ -144,3 +146,15 @@ size: medium
 - 부수 발견: 지운 setup 폴더의 `ruff.toml` 이 그 폴더의 가장 가까운 ruff 설정이라 `session-check.py` 는
   루트 룰셋(lint-single-ruleset)을 받지 않고 있었다. 지우자 EXE001·UP036·UP031 이 드러나 고쳤다(실행 비트, 하한
   검사 예외 표시, f-string).
+
+## 종료 메모 — 2026-12-01
+
+- 실린 릴리스: **v5.8.0**(`1378338`, "release: prepare 5.8.0"). 위에서 5.7.2 로 계획한 묶음(이 수정 + `fd7d612`)은
+  5.7.2 태그 없이 5.8.0 에 실렸다 — 브랜치 커밋(`663a712`·`bf4dbcc`·`fd7d612`)은 main 의 조상이 아니고 그 릴리스
+  커밋에 합쳐졌다. CHANGELOG 5.8.0 의 `HIWAY_KIT_DISABLE_HOOKS`·ruff 동의 조건·gofmt/rustfmt 조건이 이 계획의
+  결과다. 2026-12-01 평의회 검토(Review-Claude·Review-Codex)의 판정에 따라 `status: done`·`execution_status: done`
+  으로 닫는다. 「검증 결과」의 "남은 것: main push 는 디렉토리 v5.7.1 판정 뒤"는 당시 결정 그대로 둔다.
+- 남은 미확인·후속(이 계획에서 하지 않는다):
+  - Codex 에서의 훅 끄기 스위치 동작 — 「검증 결과」에서 미검증으로 남겼고 독립 확인이 없다
+  - 실제 rustfmt 바이너리로의 확인 — CHANGELOG 5.8.0 대로 대역 바이너리로만 검사했다
+  - 「후속 후보」의 비밀 저장소 목록 평가, 디렉토리판(무훅)에서 prompt 형 훅으로 민감 경로 보호를 되살리는 안

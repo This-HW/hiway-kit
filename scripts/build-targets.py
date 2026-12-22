@@ -277,7 +277,7 @@ def build_manifest(ssot: dict, target: dict, present_dirs: set[str]) -> dict:
 
     필드 하드코딩 없음: SSOT에서 뽑을 필드 이름(`requiredFields`/`optionalFields`/
     `passthroughFields`), 컴포넌트 필드 매핑(`componentFields`), 인터페이스 문구(`interface`)와
-    SSOT 에서 옮겨 담을 인터페이스 필드(`interfaceFrom`), 스키마 URL(`schemaUrl`)은 전부
+    SSOT 에서 옮겨 담을 인터페이스 필드(`interfaceFrom`)와 최상위 필드(`fieldsFrom`), 스키마 URL(`schemaUrl`)은 전부
     `packaging/targets.json`에서 온다.
 
     `optionalFields`와 `passthroughFields`는 동작이 같다(SSOT에 있으면 싣고, 없으면 조용히
@@ -302,6 +302,14 @@ def build_manifest(ssot: dict, target: dict, present_dirs: set[str]) -> dict:
     ]:
         if field in ssot:
             out[field] = ssot[field]
+    # 타겟이 SSOT 값을 **다른 이름**으로 읽을 때(Antigravity `logo` ← SSOT `icon`). interfaceFrom
+    # 과 같은 규칙: 정책에 리터럴로 두지 않고, 원천이 없으면 조용히 빼지 않고 실패한다.
+    for field, src in target.get("fieldsFrom", {}).items():
+        if src not in ssot:
+            raise PolicyError(
+                f"타겟 '{target['id']}': {field} 의 원천 SSOT 필드 '{src}' 없음"
+            )
+        out[field] = ssot[src]
     for field, rel in target.get("componentFields", {}).items():
         if field in present_dirs:
             out[field] = rel
@@ -747,6 +755,8 @@ def artifacts_for(
         root_real = repo_root.resolve()
         for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
             skill = skill_md.parent.name
+            # 스킬 디렉토리가 레포 밖을 가리키는 심링크면 SKILL.md 를 읽기 **전에** 거부한다(감사 C2-7).
+            _policy_path(skills_dir, skill, "source.componentDirs 스킬 디렉토리")
             content = build_skill_interface(
                 read_skill_frontmatter(skill_md), spec, skill
             )

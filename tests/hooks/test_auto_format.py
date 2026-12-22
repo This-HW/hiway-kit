@@ -53,6 +53,27 @@ class TestValidatePath:
         link.symlink_to(real)
         assert _validate_path(str(link)) is None
 
+    def test_symlinked_ancestor_dir_is_followed_once(self, tmp_path):
+        """조상 디렉토리가 심링크(macOS `/tmp`, 링크로 건 작업 폴더)여도 포맷한다(release-1214 C-3).
+        예전에는 `realpath != abspath` 로 거절해 그런 경로의 파일 전부가 조용히 빠졌다.
+        검증한 실제 경로를 한 번만 resolve 해서 돌려준다."""
+        real_dir = tmp_path / "real"
+        real_dir.mkdir()
+        f = real_dir / "a.py"
+        f.write_text("x=1\n")
+        link_dir = tmp_path / "link"
+        link_dir.symlink_to(real_dir, target_is_directory=True)
+        assert _validate_path(str(link_dir / "a.py")) == str(f)
+
+    def test_symlinked_file_under_symlinked_dir_still_rejected(self, tmp_path):
+        real_dir = tmp_path / "real"
+        real_dir.mkdir()
+        (real_dir / "target.py").write_text("x = 1\n")
+        (real_dir / "link.py").symlink_to(real_dir / "target.py")
+        link_dir = tmp_path / "link"
+        link_dir.symlink_to(real_dir, target_is_directory=True)
+        assert _validate_path(str(link_dir / "link.py")) is None
+
 
 class TestHasEslintConfig:
     def test_no_config_returns_false(self, tmp_path):

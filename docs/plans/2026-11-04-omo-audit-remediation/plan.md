@@ -1,8 +1,8 @@
 ---
 title: "OMO 통합 초안의 감사 결함 수정 및 기능 보강 재설계"
-status: current
-execution_status: in-progress
-as_of: 2026-11-05
+status: done
+execution_status: done
+as_of: 2026-12-01
 created: 2026-11-04
 size: large
 ---
@@ -152,3 +152,19 @@ size: large
 - 사용자가 전용 `CODEX_HOME` 에 로그인한 뒤 Codex CLI 0.166.0 으로 자연어 표본 5건(code-intel·session-history 발동/대조, review 발동)이 선택·답변 모두 통과했다(rc0, 외부 OS 샌드박스로 쓰기 차단, 인증 복사 없음). 원본은 레포 밖 migration 디렉터리의 review5 아래 codex-natural-20261104T202037Z 묶음이다.
 - plan-control 이 별도 러너로 두 건을 재현했다. intel 은 `code_intel.py` 를 실행해 같은 답을 냈다. history 는 시험 프로필이 실 `~/.claude` 의 stat 까지 막아 `session_history.py` 가 보호 루트 확인에서 EPERM 으로 실패하고 모델이 `rg` 로 우회했다. 하위 내용만 막는 프로필로 다시 돌리자 helper 가 rc0 으로 실행됐고 답도 같았다. 보호 루트에 닿을 수 없을 때의 하드 오류는 5.6.x 검토 항목으로 남긴다.
 - 성능·토큰·품질 개선 주장은 하지 않는다. 실 홈 설치는 디렉토리 공개 뒤에 확인한다. 디렉토리 정책 보류 2건(자격증명·아이콘 참조)은 심사자 확인 대기다.
+
+## 종료 메모 — 2026-12-01
+
+- 실린 릴리스: **v5.6.0**(`07ca59e`, "merge: v5.6.0 — OMO 감사 개선"). 이 계획의 직접 배포 범위는 그 릴리스로
+  끝났다. 2026-12-01 평의회 검토(Review-Claude·Review-Codex)의 판정에 따라 `status: done`·`execution_status: done`
+  으로 닫는다. 위 기록은 당시 상태 그대로 둔다 — "in-progress 로 유지" 같은 문장은 그 시점의 판단이다.
+- 남은 미확인·후속(이 계획에서 하지 않는다):
+  - 보호 루트에 닿을 수 없을 때 history helper 의 하드 오류(EPERM) — 위 「Codex 자연어 E2E와 릴리스」의 5.6.x 검토 항목
+  - 고정 FD 기반 root identity·identity/root 일치 검증·AST 공유 검사 보강(「코드 검수 수용」의 권장)
+  - doctor 초기 snapshot 검증의 조기 종료/상세 reason 귀속·capture 관측, LSP close 오류의 출력 리팩터
+  - 실 홈 설치 확인: "디렉토리 공개 뒤" 라는 조건은 이제 이 경로로 성립하지 않는다 — 5.9.1 부터 디렉토리 축소판은
+    code-intel·session-history·`tools/` 를 싣지 않는다. 확인하려면 직접 마켓플레이스 설치에서 따로 해야 한다
+  - 디렉토리 정책 보류의 심사자 판정 — 5.6.0 디렉토리 제출은 2026-11-06 command 훅 규칙으로 거부됐다
+    (이후 경과는 `docs/marketplace-submission.md`)
+  - 상주 LSP 는 lsp-index Unit A·B(둘 다 done)로 일부 소화됐다. 안전한 rename·브라우저 QA 는 별도 Large 설계로 남는다
+  - OMO 대비 성능·토큰·결과 품질 개선은 여전히 주장하지 않는다

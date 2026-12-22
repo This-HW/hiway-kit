@@ -43,7 +43,7 @@
         "_shortDescription": "`description` 의 첫 문장. 전체를 싣지 않는 이유: 이 필드는 데스크톱 앱 UI 문구이고, 트리거 조건(\"Use when …\")은 UI 에 쓸모가 없다. 스킬 description 자체는 이번 라운드에 바꾸지 않는다(spec D11)."
       },
       "omit": {
-        "_hooksReproNote": "재현 시 주의 (torpedo-c4의 R5 1차 시도가 여기서 5분 타임아웃으로 막혔다): (1) codex exec에 --dangerously-bypass-hook-trust를 빼면 훅 신뢰 확인이 비대화형 실행에서 응답을 못 받아 무한 대기할 수 있다 -- 반드시 포함. (2) macOS에는 timeout 명령이 없다 -- 백그라운드 실행(codex exec ... &) + 폴링 + 강제 kill로 자체 구현하라. (3) 정리(marketplace/plugin remove)는 성공 경로에만 두지 마라 -- trap cleanup EXIT로 모든 종료 경로(성공/실패/강제 kill)에서 실행되게 하라. (4) codex plugin remove는 ~/.codex/plugins/cache/<marketplace>/ 에 빈 디렉토리를 남길 수 있다 -- 정리 스크립트에 rmdir(빈 경우만) 단계를 포함하라.",
+        "_hooksReproNote": "재현 시 주의 (torpedo-c4의 R5 1차 시도가 여기서 5분 타임아웃으로 막혔다): (1) codex exec에 --dangerously-bypass-hook-trust를 빼면 훅 신뢰 확인이 비대화형 실행에서 응답을 못 받아 무한 대기할 수 있다 -- 반드시 포함. (2) macOS에는 timeout 명령이 없다 -- 백그라운드 실행(codex exec ... &) + 폴링 + 강제 kill로 자체 구현하라. (3) 정리(marketplace/plugin remove)는 성공 경로에만 두지 마라 -- trap cleanup EXIT로 모든 종료 경로(성공/실패/강제 kill)에서 실행되게 하라. (4) codex plugin remove는 ${CODEX_HOME:-$HOME/.codex}/plugins/cache/<marketplace>/ 에 빈 디렉토리를 남길 수 있다 -- 정리 스크립트에 rmdir(빈 경우만) 단계를 포함하라.",
         "agents": "Codex 매니페스트에 전용 필드 없음 — 플랫폼 사실",
         "rules": "Codex 매니페스트에 전용 필드 없음. 규범은 AGENTS.md 경로(/harness-export)로 계속 전달"
       },
@@ -146,7 +146,7 @@
         "skills": "[관측 n=1] 마켓플레이스 설치(`codex plugin marketplace add <repo>` → `plugin add`) 후 `codex exec` 로 스킬명 나열 → `hiway-kit:agent-creator … hiway-kit:web-research` **15종 전량**. 0.153.4 의 '21종' 기록을 대체한다(그 사이 스킬 수가 바뀌었다 — 수는 check_doc_counts.py 가 소유).",
         "preToolUseBlocking": "[관측 n=1 각 + 양성 대조 n=1] **차단된다.** 스크래치 hooks.json 의 PreToolUse 훅이 ① `exit 2`+stderr ② `hookSpecificOutput.permissionDecision:\"deny\"` JSON 을 낼 때 각각 `Command blocked by PreToolUse hook` 으로 대상 `touch` 가 실행되지 않았다(파일 미생성). 훅 없는 양성 대조에서는 파일이 생성됐다. 0.153.4 의 '차단이 유지되지 않는다'(아래 `hooks._supersedes`)를 대체한다 — 원 측정의 출력 형식 문제인지 CLI 변경인지는 가르지 못했다(C-X3: 당시 프로브가 exit 2 와 최상위 JSON 을 함께 냈다는 지적 [추정]). 미측정: 대화형 모드의 차단, PermissionRequest 경로, 훅 신뢰 승인 대화 흐름.",
         "hookPayload": "[관측 n=1] PreToolUse 입력: 셸 명령은 `tool_name:\"Bash\"` + `tool_input.command`; 파일 편집은 `tool_name:\"apply_patch\"` + `tool_input.command`(= 패치 본문, `*** Begin Patch …`). `Read` 류 도구 이벤트는 없다. → `protect-sensitive.py` 는 `Edit/MultiEdit/Write/Read/NotebookEdit` + `file_path` 만 보므로 그대로는 Codex 에서 아무것도 막지 않는다 — 이식하려면 `Bash` 명령 파서와 `apply_patch` 패치 헤더(`*** Add/Update/Delete File: <path>`) 파서가 필요하다.",
-        "modelShellEnv": "[관측 n=1] **모델의 셸 도구 환경에는 `CLAUDE_PLUGIN_ROOT`·`PLUGIN_ROOT` 가 없다**(`env | grep PLUGIN_ROOT` 빈 출력). 훅 프로세스에는 노출된다(`hooks._evidence.pluginRootVar`, 공식 문서 learn.chatgpt.com/docs/hooks) — 둘은 다른 환경이다. 그래서 스킬이 `${CLAUDE_PLUGIN_ROOT}` 로 킷 도구를 찾으면 Codex 에서 비고, `~/.claude` 캐시 폴백은 Codex 전용 머신에서 죽는다. 탐색 규약: skills/plan-task/references/task-tools-fallback.md. Codex 캐시 위치: `~/.codex/plugins/cache/<marketplace>/<plugin>/<version>/`.",
+        "modelShellEnv": "[관측 n=1] **모델의 셸 도구 환경에는 `CLAUDE_PLUGIN_ROOT`·`PLUGIN_ROOT` 가 없다**(`env | grep PLUGIN_ROOT` 빈 출력). 훅 프로세스에는 노출된다(`hooks._evidence.pluginRootVar`, 공식 문서 learn.chatgpt.com/docs/hooks) — 둘은 다른 환경이다. 그래서 스킬이 `${CLAUDE_PLUGIN_ROOT}` 로 킷 도구를 찾으면 Codex 에서 비고, `~/.claude` 캐시 폴백은 Codex 전용 머신에서 죽는다. 탐색 규약: skills/plan-task/references/task-tools-fallback.md. Codex 캐시 위치: `${CODEX_HOME:-$HOME/.codex}/plugins/cache/<marketplace>/<plugin>/<version>/` (원 관측: 기본 홈).",
         "normInjection": "[관측 n=1] 마켓플레이스 설치 + `--dangerously-bypass-hook-trust`: SessionStart 발화, 모델이 DoD 규칙 첫 구절을 인용(주입 도달). **디렉토리 ZIP 설치**(`scripts/build-codex-zip.py` 산출물을 풀어 로컬 마켓플레이스로 설치 — 포털 설치의 근사): 스킬 15종은 같고, SessionStart 0회·규범 미도착. ZIP 은 `hooks/` 와 매니페스트 `hooks` 필드를 뺀다 — ZIP 소비자의 규범 경로는 `/harness-export` 로 만든 AGENTS.md 뿐이다.",
         "treeParity": "[관측 n=1] 마켓플레이스 캐시 vs ZIP: 차이는 정확히 `hooks/` + 루트 plugin.json(Antigravity 매니페스트) + Codex 매니페스트의 `hooks` 필드. skills/·tools/·rules/·agents/·setup/ 는 바이트 동일 — agents/·rules/ 는 Codex 가 읽지 않는 채로 실린다.",
         "subagents": "재측정 안 함. 공식 문서(learn.chatgpt.com/docs/agent-configuration/subagents, 열람 2026-10-05)는 서브에이전트 워크플로를 기본 활성이라 하나 커스텀 에이전트는 `.codex/agents/*.toml`(name·description·developer_instructions) 이고 **플러그인 번들 언급이 없다**. `omit.agents` 유지."
@@ -157,12 +157,17 @@
       "enabled": true,
       "manifestPath": "plugins/common/plugin.json",
       "requiredFields": [
-        "name"
+        "name",
+        "version"
       ],
       "optionalFields": [
         "description",
         "$schema"
       ],
+      "fieldsFrom": {
+        "logo": "icon"
+      },
+      "_versionLogoNote": "[관측 n=1, agy 1.5.30, 2026-12-14] `agy plugin validate --json` 이 version 없음을 warning(«Antigravity 마켓플레이스는 버전 없는 플러그인을 싣지 않는다»), logo 없음을 note 로 냈다. version 을 필수로, logo 를 SSOT `icon` 에서 옮겨 담자 둘 다 사라졌다. `./assets/icon.png`·`assets/icon.png` 둘 다 받아들인다. 양성 대조: 없는 파일을 logo 로 주면 «logo file … doesn't exist» warning 이 난다 — validate 가 logo 파일을 실제로 확인한다.",
       "schemaUrl": "https://antigravity.google/schemas/v1/plugin.json",
       "recognizedDirs": [
         "skills"

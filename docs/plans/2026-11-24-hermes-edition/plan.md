@@ -1,8 +1,8 @@
 ---
 title: "Hermes 판 — H0 문서·비활성 타겟, 판 빌더, H1 격리 실측"
-status: current
+status: done
 execution_status: done
-as_of: 2026-11-24
+as_of: 2026-12-01
 created: 2026-11-24
 size: large
 ---
@@ -18,6 +18,10 @@ size: large
   - `--ref` 는 40자 sha 만 받는다 `[researched: hermes_cli/plugins_cmd_git.py:104-108 @352b249, 2]`
 - **`plugins/common` 은 이번 작업에서 한 바이트도 바꾸지 않는다** `[confirmed: 판정 D3 H0]`
   - 바꾸면 `directory` 에 새 커밋이 생겨, 사람 심사 중인 v5.9.1 이 대체된다
+
+    > [정정 2026-12-02] 11월 24일 [포털 기록](../../marketplace-submission.md#현재-상태--채널별-요약-배포-상태의-정본)에는 두 버전의 심사 상태가 함께 표시됐다.
+    > 새 버전이 v5.9.1 심사나 대기 순번에 미치는 영향은 미확인이다.
+
   - 그래서 플러그인 버전 올림도 CHANGELOG 릴리스 항목도 이번에는 없다. 스크립트·문서 변경은 다음 릴리스의 CHANGELOG 에 묶는다
 - **Hermes 판 내용** `[confirmed: 판정 D2]`
   - 싣는 것: 스킬 15종(`harness-export`·`skill-forge` 제외), `agents/`·`rules/`·`tools/`·`.claude-plugin/plugin.json`
@@ -30,7 +34,7 @@ size: large
     - 판 README 를 다시 쓴다
 - **H1 실측 원칙** `[confirmed: 헌장 기준 7, 메모리 sandbox-agent-fs-isolation]`
   - 쓰기를 거부한 샌드박스에서만 한다. `install.sh | bash` 는 쓰지 않는다
-  - Hermes 고정 sha 소스(`352b249`, stable `caafe53`)를 임시 venv 에 설치한다. Python 3.11+ 가 필요하다 — `/opt/homebrew/bin/python3.11` 이 있다 `[researched: which, 1]`
+  - Hermes 고정 sha 소스(`352b249`, stable `caafe53`)를 임시 venv 에 설치한다. Python 3.11 이상이 필요하다.
 - **H1 결정 변수**: P0·P1·P2·P3·P4·P5′·P6 + 내장 기능 공존(판정 D3 H1 절). 측정 기록에는 측정한 **트리 sha** 를 남긴다.
 
 ## 결정
@@ -114,7 +118,7 @@ size: large
 **배치 3 — 4 병합 뒤**
 
 5. **W-E H1 격리 실측**(워커 1, 결과는 controller 가 대조)
-   - 바꿀 파일: `docs/specs/2026-11-24-hermes-edition/h1-measurement.md`(신규), `scripts/hermes-sandbox.sb`(신규 — `sandbox-exec` 프로필, 레포 밖 쓰기 금지 경로 목록) <!-- doc-ref-ok: 이 계획이 만들 파일 -->
+   - 바꿀 파일: `docs/specs/2026-11-24-hermes-edition/h1-measurement.md`(신규), `scripts/hermes-sandbox.sb`(신규 — `sandbox-exec` 프로필, 호스트 홈을 -D HOME="$HOME"으로 전달하고 픽스처 밖 쓰기를 거부) <!-- doc-ref-ok: 이 계획이 만들 파일 -->
    - 할 일: 고정 sha Hermes 를 임시 venv 에 설치한다. `build-hermes-branch.py --out` 의 트리로 P0~P6·공존을 측정하고, 원 출력과 트리 sha 를 기록한다
    - 사용자 홈·레포·`~/.claude` 에 쓰지 않는다. 측정 전후에 홈 디렉토리 변경 목록을 대조한다
 

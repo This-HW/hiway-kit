@@ -233,6 +233,50 @@ def test_interface_from_missing_ssot_field_is_exit_1(tmp_path, capsys):
     assert "원천 SSOT 필드 'supportUrl' 없음" in capsys.readouterr().err
 
 
+def _with_fields_from(root: Path, mapping: dict) -> None:
+    path = root / "packaging" / "targets.json"
+    policy = json.loads(path.read_text())
+    policy["targets"][0]["fieldsFrom"] = mapping
+    path.write_text(json.dumps(policy))
+
+
+def test_fields_from_copies_ssot_value_under_target_name(tmp_path):
+    """Antigravity 는 SSOT `icon` 을 최상위 `logo` 로 읽는다 — 이름만 바꿔 옮겨 담는다."""
+    root = _fake_repo(tmp_path)
+    _with_fields_from(root, {"logo": "icon"})
+    ssot_path = root / "plugins/common/.claude-plugin/plugin.json"
+    ssot_path.write_text(json.dumps({**SSOT, "icon": "./a.png"}))
+    assert _run(root, "--write", "--only", "alpha") == 0
+    manifest = root / "plugins" / "common" / ".alpha-plugin" / "plugin.json"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    assert data["logo"] == "./a.png"
+    assert "icon" not in data  # 목록 필드 이름은 새지 않는다
+    ssot_path.write_text(json.dumps({**SSOT, "icon": "./b.png"}))
+    assert _run(root, "--check", "--only", "alpha") == 1  # SSOT 변경 = 드리프트
+
+
+def test_fields_from_missing_ssot_field_is_exit_1(tmp_path, capsys):
+    root = _fake_repo(tmp_path)
+    _with_fields_from(root, {"logo": "icon"})
+    assert _run(root, "--write", "--only", "alpha") == 1
+    assert "logo 의 원천 SSOT 필드 'icon' 없음" in capsys.readouterr().err
+
+
+def test_real_repo_antigravity_manifest_carries_version_and_logo():
+    """agy 1.5.30 `plugin validate`: version 이 없으면 마켓플레이스가 싣지 않는다(warning),
+    logo 가 없으면 일반 아이콘(note). 둘 다 SSOT 에서 온다."""
+    repo = SCRIPTS_DIR.parent
+    ssot = json.loads(
+        (repo / "plugins/common/.claude-plugin/plugin.json").read_text(encoding="utf-8")
+    )
+    policy = json.loads((repo / "packaging/targets.json").read_text(encoding="utf-8"))
+    target = next(t for t in policy["targets"] if t["id"] == "antigravity")
+    data = json.loads((repo / target["manifestPath"]).read_text(encoding="utf-8"))
+    assert data["version"] == ssot["version"]
+    assert data["logo"] == ssot["icon"]
+    assert (repo / "plugins/common" / ssot["icon"]).is_file()
+
+
 LISTING_FIELDS = (
     "icon",
     "documentationUrl",
@@ -2291,3 +2335,19 @@ def test_real_repo_only_hermes_is_exit_1():
     proc = _real("--check", "--only", "hermes")
     assert proc.returncode == 1
     assert "scripts/build-hermes-branch.py" in proc.stderr
+
+
+@pytest.mark.parametrize("mode", ["--check", "--write"])
+def test_skill_directory_symlinked_outside_the_repo_is_a_controlled_error(tmp_path, capsys, mode):
+    """감사 C2-7: 스킬 디렉토리가 레포 밖을 가리키는 심링크면 raw ValueError traceback 으로 죽었다
+    (쓰기 탈출은 없었다). 통제된 오류(exit 1 + 메시지)여야 하고 레포 밖 SKILL.md 는 읽지 않는다."""
+    root = _skill_repo(tmp_path, _TWO_SKILLS)
+    outside = tmp_path / "outside-skill"
+    outside.mkdir()
+    (outside / "SKILL.md").write_text("---\nname: evil\ndescription: Evil.\n---\n", encoding="utf-8")
+    (root / "plugins/common/skills/evil").symlink_to(outside, target_is_directory=True)
+    assert _run(root, mode) == 1
+    err = capsys.readouterr().err
+    assert "Traceback" not in err
+    assert "경로 탈출 차단" in err
+    assert not (outside / "agents").exists()  # 레포 밖에 쓰지 않았다

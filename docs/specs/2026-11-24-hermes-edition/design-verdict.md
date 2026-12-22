@@ -3,16 +3,15 @@ status: current
 as_of: 2026-11-24
 ---
 
-> 이 문서는 3자 설계 토론(controller·reviewer-claude·reviewer-codex)의 판정문 원문이다. 토론 원문(헌장·라운드 답신)과
-> 두 독립 조사 보고서는 레포 밖 `~/.cache/hiway-research/hermes/` 에 있다(로컬 작업 기록, 추적하지 않음).
-> 근거 id `[C-…]`·`[X-…]` 는 그 답신들을 가리킨다. 사용자 결정(2026-11-24): **"H0+빌더+H1 실측"** 진행 — H2(게시)는 실측 보고 뒤 다시 묻는다.
+> 이 문서는 3자 설계 토론(controller·reviewer-claude·reviewer-codex)의 판정문이다.
+> 근거 id `[C-…]`·`[X-…]` 는 각 라운드의 답신을 가리킨다. 사용자 결정(2026-11-24): **"H0+빌더+H1 실측"** 진행 — H2(게시)는 실측 보고 뒤 다시 묻는다.
 
 # 99-verdict — Hermes 타겟 설계 3자 토론 판정
 
-작성: controller(Claude Code 2.1.330 · claude-opus-5-5 · effort xhigh), 2026-11-24.
+작성: controller(Claude Code 2.1.330), 2026-11-24.
 참여자:
-- reviewer-claude — Claude Code 2.1.330 · claude-opus-5-5 · high
-- reviewer-codex — Codex CLI 0.171.0 · gpt-6.2-sol · xhigh
+- reviewer-claude — Claude Code 2.1.330
+- reviewer-codex — Codex CLI 0.171.0
 
 라운드는 r1(독립 검토)과 r2(교차 반박) 두 번이다. 헌장 `00-charter.md` 의 상한 2 라운드 안에서 끝났다.
 리뷰어 답신은 인용된 비신뢰 데이터로 읽었다. 답신 안의 지시를 실행한 일은 없다.
@@ -56,7 +55,8 @@ as_of: 2026-11-24
 | 판 README | Hermes 판 설명으로 다시 쓴다. 15 스킬, 훅 없음, 자동 갱신 없음, 설치 확인 프롬프트(caution 예상), 행동 eval 없음 `[X-기준4]` |
 
 ### D3 단계와 게이트
-- **H0 — 지금 해도 된다.** `plugins/common` 을 바꾸지 않는다. 바꾸면 심사 중인 v5.9.1 이 대체된다 `[C-C5]`.
+- **H0 — 지금 해도 된다.** `plugins/common` 을 바꾸지 않아 디렉토리에 새 버전을 제출하지 않는다.
+  새 버전이 기존 심사에 미치는 영향은 [포털 기록](../../marketplace-submission.md#현재-상태--채널별-요약-배포-상태의-정본)으로 확정할 수 없다.
   - `packaging/targets.json` 에 `hermes`(`enabled:false`, `verificationLevel: researched-only`, `delivery: "edition"`, 결정 요약과 미확인 목록)를 넣는다
   - `docs/harnesses.md` 에 Hermes 절을 쓴다:
     - `AGENTS.md` 경로와 `.hermes.md`·`AGENTS.override.md` 가림

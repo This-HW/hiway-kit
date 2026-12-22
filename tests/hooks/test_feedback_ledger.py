@@ -757,3 +757,42 @@ def test_promote_subcommand_is_gone(capsys):
     assert "unknown command" in capsys.readouterr().err
     assert not hasattr(_mod, "promote")
     assert not hasattr(_mod, "discover_registry_pointer")
+
+
+# ── 릴리스 감사 C2-8 (2026-12-14): digest 는 작업 트리 구 원장을 크기 상한 없이 읽었다 ──────
+# 30 MB 에 CPU 1.94초, 크기에 선형 — 클론에 실려 온 큰 구 원장이 SessionStart 를 타임아웃으로 몰면
+# 규칙·교훈 주입이 통째로 빠진다. 원장 상한(CAP 50행)이면 정상 파일은 앞 64 KB 안에 든다.
+
+
+def test_digest_reads_only_the_head_of_a_huge_legacy_ledger(tmp_path):
+    repo = _init_repo(tmp_path)
+    legacy = _mod.legacy_ledger_path(repo)
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    _mod._write_ledger(legacy, [dict(_row("F-001"), pattern="앞쪽의 학습")])
+    filler = "| F-999 | test | 채움 | 1 | 2026-01-01 | low |\n" * 40_000  # 약 2 MB
+    tail = "| F-998 | test | 꼬리의 학습 | 99 | 2026-12-01 | high |\n"
+    with legacy.open("a", encoding="utf-8") as fh:
+        fh.write(filler + tail)
+    assert legacy.stat().st_size > 1_000_000
+
+    calls = []
+    real_read_text = Path.read_text
+
+    def spy(self, *a, **k):
+        calls.append(self)
+        return real_read_text(self, *a, **k)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(Path, "read_text", spy)
+        digest = _mod.load_digest(root=repo)
+    assert "앞쪽의 학습" in digest
+    assert "꼬리의 학습" not in digest  # 상한 너머는 읽지 않았다
+    assert legacy not in calls  # 파일 전체를 읽는 경로를 타지 않았다
+
+
+def test_upsert_still_reads_the_whole_ledger(tmp_path):
+    """쓰기 경로는 자르지 않는다 — 자른 내용으로 다시 쓰면 원장이 유실된다."""
+    repo = _init_repo(tmp_path)
+    _mod.upsert("security", "high", "첫 교훈", root=repo)
+    entries = _mod.parse_ledger(_mod.ledger_path(repo))
+    assert [e["pattern"] for e in entries] == ["첫 교훈"]

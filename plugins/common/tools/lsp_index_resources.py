@@ -177,7 +177,17 @@ class ResourceGuard:
         try:
             process_group = os.getpgid(process.pid)
         except (OSError, RuntimeError, RecursionError) as exc:
-            raise IndexUnavailable("index_unavailable", "Cannot verify indexed child process group") from exc
+            # macOS answers ESRCH even for an unreaped zombie, so tell a child
+            # that died at once apart from an unverifiable group (still refused).
+            exited = False
+            if isinstance(exc, ProcessLookupError):
+                try:
+                    exited = process.poll() is not None
+                except Exception:
+                    exited = False
+            message = ("Indexed child exited before resource monitoring started" if exited
+                       else "Cannot verify indexed child process group")
+            raise IndexUnavailable("index_unavailable", message) from exc
         if process.pid == os.getpid() or process_group != process.pid:
             raise IndexUnavailable("index_unavailable", "Indexed child must own a separate process group")
         self.process, self.deadline = process, deadline

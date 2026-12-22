@@ -1,0 +1,39 @@
+{
+  "families": ["astra", "sol", "luna"],
+  "slug_pattern": "^gpt-(\\d+(?:\\.\\d+)*)-(astra|sol|luna)$",
+  "tiers": {
+    "opus": {
+      "_intent": "judgment",
+      "codex_family": "astra",
+      "hermes_option": "deep"
+    },
+    "sonnet": {
+      "_intent": "implementation",
+      "codex_family": "sol",
+      "hermes_option": "standard"
+    },
+    "haiku": {
+      "_intent": "mechanical",
+      "codex_family": "luna",
+      "hermes_option": "fast"
+    }
+  },
+  "effort": {
+    "codex": ["low", "medium", "high", "xhigh", "max"]
+  },
+  "_optin": {
+    "default": false,
+    "file": "~/.config/hiway-kit/tier-routing.json",
+    "file_example": {
+      "codex": "pinned",
+      "hermes": "named-options",
+      "pins": {"astra": "<slug>"},
+      "deny": ["<slug>"]
+    },
+    "environment": "HIWAY_TIER_ROUTING",
+    "environment_example": "codex,hermes",
+    "scope": "Codex는 사용자가 계열별 pins에 적은 정확한 slug를 킷 effort와 함께 사용한다. verified_by: spawn은 쌍이 아직 검증 전이며 Codex가 spawn 시점에 검증한다는 뜻이다. 계정 최신 자동 선택은 미구현이다. 진단은 로컬 카탈로그 관측을 알리기만 한다. Hermes는 세션 도구에 노출된 사용자 정의 option을 사용한다.",
+    "schema": "설정 파일의 codex와 hermes 값은 각 호스트의 동의 범위를 명시한다. 환경 변수는 켤 호스트 이름을 쉼표로 나열한다. pins는 계열별 단일 Codex slug를 고정하고 deny는 Codex slug를 제외한다. 두 조건이 겹치면 deny가 적용된다.",
+    "why": "pinned와 named-options는 호스트별 위임 범위를 명시한다. HIWAY_TIER_ROUTING은 같은 대상을 가리키며 Codex 셸의 기본 제외 패턴 KEY, SECRET, TOKEN에 걸리지 않는다."
+  }
+}

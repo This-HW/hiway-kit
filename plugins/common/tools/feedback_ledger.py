@@ -96,6 +96,9 @@ def sanitize_hidden(text: str) -> str:
 CAP = 50  # 최대 엔트리 수
 DEFAULT_DIGEST_K = 5  # 주입할 상위 교훈 수
 DIGEST_CHAR_CAP = 1200  # digest 문자 상한 (토큰 예산 보호)
+# digest(읽기 전용)가 원장에서 읽는 바이트 상한. 작업 트리의 구 원장은 클론에 실려 올 수 있어 크기를
+# 믿을 수 없다(감사 C2-8: 30 MB 에 CPU 1.94초, 크기에 선형). CAP 50행이면 정상 파일은 이 안에 든다.
+DIGEST_READ_MAX_BYTES = 64 * 1024
 VALID_CATEGORIES = {"lint", "security", "architecture", "test", "convention"}
 VALID_SEVERITIES = {"critical", "high", "medium", "low"}
 
@@ -286,15 +289,25 @@ class LedgerUnreadable(Exception):
     """
 
 
-def parse_ledger(path: Path) -> list[dict]:
+def parse_ledger(path: Path, max_bytes: int | None = None) -> list[dict]:
     """ledger.md 테이블을 파싱.
 
     **부재는 빈 리스트(정상), 읽기 실패는 예외다.** 이 구분이 없으면 호출부가
     "볼 게 없었다"와 "못 봤다"를 같게 취급해 원장을 덮어쓴다 (`LedgerUnreadable` 참고).
+
+    `max_bytes` 는 **읽기 전용 호출(digest)만** 넘긴다 — 앞부분만 읽고 잘린 마지막 줄은 버린다.
+    쓰기 경로가 자른 내용으로 다시 쓰면 원장이 유실된다.
     """
     entries: list[dict] = []
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        if max_bytes is None:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        else:
+            with path.open("rb") as fh:
+                head = fh.read(max_bytes + 1)
+            if len(head) > max_bytes:
+                head = head[:max_bytes].rpartition(b"\n")[0]
+            lines = head.decode("utf-8").splitlines()
     except FileNotFoundError:
         return entries  # 부재 = 정상. 아직 배운 게 없을 뿐이다.
     except (OSError, UnicodeDecodeError, ValueError) as err:
@@ -653,10 +666,12 @@ def load_digest(top_k: int = DEFAULT_DIGEST_K, root: Path | None = None) -> str:
     # 옮기는 것은 사용자가 `feedback_ledger.py migrate` 로 한다.
     root = root or _project_root()
     try:
-        entries = parse_ledger(ledger_path(root))
+        entries = parse_ledger(ledger_path(root), max_bytes=DIGEST_READ_MAX_BYTES)
         legacy = legacy_ledger_path(root)
         if legacy != ledger_path(root) and legacy.is_file() and not legacy.is_symlink():
-            entries = _merge_entries(entries, parse_ledger(legacy), combine="max")
+            entries = _merge_entries(
+                entries, parse_ledger(legacy, max_bytes=DIGEST_READ_MAX_BYTES), combine="max"
+            )
     except LedgerUnreadable as err:
         print(f"[feedback_ledger] 원장을 읽지 못해 digest 를 비운다 — {err}", file=sys.stderr)
         return ""

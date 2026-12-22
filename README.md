@@ -2,7 +2,7 @@
 
 > **Done is an exit code, not a claim.**
 
-hiway-kit is a plugin of agents, skills and rules for Claude Code, Codex and Antigravity. Larger work
+hiway-kit is a plugin of agents, skills and rules for Claude Code, Codex, Antigravity and Hermes Agent. Larger work
 goes through a plan before any code, and a task counts as finished only when the command that checks
 it exits 0.
 
@@ -13,28 +13,16 @@ to check its work against except its own judgment. **hiway-kit gives it somethin
 against:** a plan whose completion conditions are written as commands, and a gate that reads exit
 codes instead of sentences.
 
-```mermaid
-flowchart LR
-  subgraph G1["Planning gate — you decide"]
-    PT["/plan-task writes plan.md<br/>completion conditions are commands"]
-  end
-  subgraph L["Build loop — runs on its own"]
-    AD["/auto-dev works the plan"] --> RV["review-code + security-scan"]
-  end
-  subgraph G2["Verification gate"]
-    VD{"completion commands<br/>exit 0?"}
-  end
-  PT -->|"you approve the plan"| AD
-  RV --> VD
-  VD -->|"yes"| DONE(["done"])
-  VD -->|"no: fix and re-run"| AD
-  AD -.->|"P0 question or a guard stops it"| YOU(["reported to you"])
-  RV -.->|"findings"| LED[("feedback ledger<br/>.git/kit/")]
-  LED -.->|"LESSONS at the next session start (path B hooks)"| AD
-```
+![Approved plans move into implementation, review, security checks, and a completion gate](docs/architecture/diagrams/plan-build-verify/plan-build-verify.svg)
 
-Claude Code is the full-feature baseline; Codex, Antigravity and Gemini CLI get the partial support
-measured in [Where it runs](#where-it-runs). Docs & blog: **[hiway.thishw.com](https://hiway.thishw.com/)**
+`/plan-task` records the completion commands for approval. `/auto-dev` implements the approved plan and
+runs the spec check, code review, and security scan. It reports unresolved checks or guards to the
+user. Completion requires fresh passing commands and passing review and security results. The
+feedback ledger can supply lessons from review and security findings at a later path B session start.
+
+Claude Code is the full-feature baseline. [Where it runs](#where-it-runs) covers measured support for
+Codex, Antigravity and Hermes Agent. [Install details](docs/harnesses.md) also cover Gemini CLI and
+Cursor. Docs & blog: **[hiway.thishw.com](https://hiway.thishw.com/)**
 (English · [한국어](https://hiway.thishw.com/ko/)) · design concepts in Korean:
 [docs/concepts.ko.md](docs/concepts.ko.md).
 
@@ -58,14 +46,19 @@ qualifies); older interpreters make the hooks no-ops and the session warns you o
 /plugin marketplace update hiway-kit   # later, to pick up a new version
 ```
 
-Path A is the reviewed listing, and **from 5.9.1 it is a reduced edition**: Anthropic's directory
-accepts command hooks, script files and some agent frontmatter keys only from Verified
+**Verify:** `claude plugin list` shows exactly one `hiway-kit` entry — `hiway-kit@anthropic-plugin-directory`
+or `hiway-kit@hiway-kit` — with `Status: ✔ enabled` (Claude Code 2.1.346).
+
+Path A is the reviewed listing. **Today it serves 5.5.1, which still has the hooks and Python tools**
+(installed on a clean Claude Code 2.1.346 config, 2026-12-14). **From 5.9.1 the version sent there is
+a reduced edition**, and path A switches to it once one is accepted (5.9.1 was not): Anthropic's
+directory accepts command hooks, script files and some agent frontmatter keys only from Verified
 organizations, and this kit's publisher is not one yet. That edition has the skills and agents; the
 rule files ship too, but without hooks nothing loads them. It has no Python tools and no
 `code-intel`, `session-history` or `harness-export` (they need those tools), and agents run without
 worktree isolation — file-changing agents return their changes without committing and run one at a
-time. Pages that call a missing tool or rely on isolation say so at the top. Until a newer version
-passes the directory's review, path A serves 5.5.1. For the full kit, use path B. Path B and the
+time. Pages that call a missing tool or rely on isolation say so at the top. For the full kit on
+every version, use path B. Path B and the
 5.5.1 path A were verified on a clean Claude Code config (no claude.ai sign-in) on 2026-10-05. The listing does not yet show up in claude.ai's web directory search; the install
 command above works regardless.
 
@@ -101,6 +94,7 @@ cd hiway-kit
 
 Options:
 
+- `./setup.sh --help` — Print these options and exit (changes nothing)
 - `./setup.sh --status` — Check setup state
 - `./setup.sh --migrate` — Run from your project: moves only the `.claude/agents`·`.claude/skills` entries whose **name collides** with a plugin one into `*.bak/` (your own project-local agents stay put)
 - `./setup.sh --force` — Reset and re-run setup
@@ -118,33 +112,25 @@ Other harnesses (Codex, Antigravity, Cursor, Gemini CLI, the `skills` CLI): see
 Pick the path by the size of the task. The skills own the details; agents are invoked by those
 skills, not chained by hand.
 
-```mermaid
-flowchart LR
-  S{"How big is the task?"}
-  S -->|"Large new feature"| BR["/brainstorming"]
-  S -->|"Medium"| PT["/plan-task"]
-  S -->|"Small fix or bug"| IM["implement directly"]
-  BR -->|"design approved"| PT
-  PT -->|"plan approved"| AD["/auto-dev"]
-  AD --> V{"completion commands<br/>exit 0?"}
-  IM --> V
-  V -->|"yes"| D(["done"])
-  V -->|"no"| R(["not done: report what is left"])
-```
+![Task size selects design, planning, or direct implementation before verification](docs/architecture/diagrams/task-size/task-size.svg)
 
-What to type first:
+Start design-heavy large features with `/brainstorming` and medium work with `/plan-task`. An approved
+design goes to planning. An approved plan goes to `/auto-dev`. Implement small fixes directly.
+Run the completion commands for each path and report anything still open.
+
+What to type first in Claude Code:
 
 ```skills
 Starting a large new feature?       → /brainstorming, then /plan-task
 A change with several steps?        → /plan-task, then /auto-dev
-A bug whose cause isn't obvious?    → /debug
-Finished a diff, before merging?    → /review
 Tests failing?                      → /test
 Need outside sources compared?      → /web-research
 A design doc needs pushback?        → /multi-perspective-review
 Rules for Codex, Gemini or Cursor?  → /harness-export
 Coordinating worker sessions?       → /control-loop
 ```
+
+Use `/hiway-kit:debug` for a bug whose cause is unclear and `/hiway-kit:review` to review a diff before merging.
 
 Size criteria (Small / Medium / Large) are owned by
 [`elicitation.md` §6](plugins/common/skills/plan-task/references/elicitation.md); the plan file
@@ -182,14 +168,15 @@ the Claude Code manifest, and a generated **Hermes Agent edition** on the `herme
 capability. The cells below cite the measurement they rest on; the dated records live in
 `packaging/targets.json` and `docs/specs/2026-10-05-audit-remediation/audit/A-harness.md`
 (codex 0.159.3, agy 1.2.17, measured 2026-10-05; Hermes `352b249`, measured 2026-11-24 in
-`docs/specs/2026-11-24-hermes-edition/h1-measurement.md`). Install commands for each harness:
+`docs/specs/2026-11-24-hermes-edition/h1-measurement.md`). Cells tagged codex 0.177.4 or agy 1.5.30 were
+re-measured on 2026-12-14 (`docs/specs/2026-12-14-release-audit/`); untagged cells were not. Install commands for each harness:
 [docs/harnesses.md](docs/harnesses.md).
 
 | Component | Codex | Antigravity | Hermes Agent |
 | --- | --- | --- | --- |
-| Skills | ✅ `"skills": "./skills/"` — all recognized (measured 2026-10-05) | ✅ recognized by the model (measured 2026-10-05); running a skill end-to-end is unmeasured | ✅ 15 of 17 as `hiway-kit:<skill>` from the `hermes` branch edition — listed and in `<available_skills>` once enabled (measured 2026-11-24); `harness-export`·`skill-forge` are not shipped |
-| Rules | ⚠ no dedicated field → hook injection (marketplace install) or `AGENTS.md` (see [`/harness-export`](plugins/common/skills/harness-export/SKILL.md)) | ❌ **plugin `rules/` does not arrive** (a token planted in `rules/` never reached the model, measured 2026-10-05 — although Google's plugin docs list `rules/`). Norms reach Antigravity **only** through the entrypoint file | ⚠ no plugin rules path → `AGENTS.md` from the edition's `tools/export_harness.py` (measured); `.hermes.md`/`AGENTS.override.md` shadow it |
-| Agents | ⚠ no plugin field — files ship but are not exposed as subagents | ❌ **not recognized** — even after the 5.3.0 flat layout, `agy agents` lists none of them. The cause is the `model: haiku\|sonnet\|opus` frontmatter (an agent with `model: inherit` or no `model` is recognized — bisected 2026-10-05), not the folder layout. `agy plugin validate` counts files only (an empty `junk.txt` counts as an agent), so its green "agents processed" line is not evidence of recognition | ❌ no agent-definition loader — the files ship as briefs a skill can pass to `delegate_task` |
+| Skills | ✅ `"skills": "./skills/"` — all recognized (measured 2026-10-05); on codex 0.177.4 the model sees 14, the 17 minus the 3 manual-only skills (measured 2026-12-14) | ✅ agy 1.5.30 model prompt showed 14 of 17 installed skills. The three marked `disable-model-invocation: true` were absent (measured 2026-12-14). | ✅ 15 of 17 as `hiway-kit:<skill>` from the `hermes` branch edition — listed and in `<available_skills>` once enabled (measured 2026-11-24); `harness-export`·`skill-forge` are not shipped |
+| Rules | ⚠ no dedicated field → hook injection (marketplace install) or `AGENTS.md` (see [`/harness-export`](plugins/common/skills/harness-export/SKILL.md)); an `AGENTS.override.md` in the same directory shadows it | ❌ agy 1.5.30 skips all 12 plugin rules because they lack `trigger` in frontmatter, as did 1.5.21. The install count of 14 includes `rules/CHECKSUMS.sha256` and `rules/VERSION`. Norms arrive through entrypoint files. [Install and validation](docs/harnesses.md#antigravity) | ⚠ no plugin rules path → `AGENTS.md` from the edition's `tools/export_harness.py` (measured). `.hermes.md`/`AGENTS.override.md` shadow it |
+| Agents | ⚠ no plugin field — files ship as briefs | ❌ The loader skips all 15 plugin agents on agy 1.5.30 and 1.5.21. Validation reports `Invalid model tier` for their Claude model values. [Install and validation](docs/harnesses.md#antigravity) | ❌ agent files ship as briefs a skill can pass to `delegate_task` |
 | Hooks | ⚠ `session-start` and `auto-format` ship and require native trust and an enabled state — see [Trusting and enabling Codex hooks](docs/harnesses.md#trusting-and-enabling-codex-hooks). `protect-sensitive` is not shipped (see *Automatic blocking*) | ❌ not shipped — format unverified | ❌ not shipped (Hermes shell hooks live in the user's `config.yaml` with a different payload) |
 | MCP servers | ❌ not bundled (kit doesn't ship MCP servers) | ❌ not bundled | ❌ not bundled |
 
@@ -201,11 +188,11 @@ norms arrive differs, and on some paths they arrive only if you export them:
 | Rules | hook injection (install path B — path A's edition has no hooks, see Quick Install) | hook injection (marketplace install, after hook trust) — `AGENTS.md` is the fallback | `AGENTS.md` / `GEMINI.md` only — Antigravity reads **both**, so identical copies load twice | `AGENTS.md` only (export it) |
 | Ledger digest (memory) | hook injection (path B only) | hook injection; rules also tell the agent to fetch it itself | self-fetch per the rule (unmeasured) | self-fetch per the rule (unmeasured) |
 | Skills | native | recognized | recognized | recognized (plugin, namespaced) |
-| Subagents | ✅ | **not exposed** — skills degrade to in-session execution | not recognized (`model:` frontmatter, see above) | **not exposed** — `delegate_task` takes a goal and context only |
-| Agent `model` / `effort` frontmatter | ✅ applied per agent | ❌ not applied — everything runs on the model/effort in your Codex config | ❌ not applied | ❌ not applied (Hermes delegation config) |
+| Subagents (the kit's agent definitions) | ✅ | The kit's files serve as briefs. Two delegation points are native candidates under the default role setup. [Codex routing](docs/harnesses.md#codex-routing) | [shipped, skipped by the 1.5.21 loader](docs/harnesses.md#antigravity-routing) | The kit's files serve as briefs for `delegate_task`. [Hermes routing](docs/harnesses.md#hermes-agent-routing) |
+| Agent `model` / `effort` ([per-task routing](docs/harnesses.md#per-task-model-routing-on-each-host)) | ✅ applied per agent; environment variables and per-call arguments can override it | opt-in user pins via [`model_route.py`](docs/harnesses.md#codex-routing) | [shipped, skipped by the 1.5.21 loader](docs/harnesses.md#antigravity-routing) | [opt-in named options](docs/harnesses.md#hermes-agent-routing) with `advanced-delegation` |
 | Automatic blocking | `PreToolUse` veto | **none shipped.** On codex 0.153.4 a `PreToolUse` block did not stop the command; **on codex 0.159.3 it does** (measured in the 2026-10-05 audit, recorded in `packaging/targets.json`). Porting `protect-sensitive` is a separate decision — its payload differs (`Bash`/`apply_patch`) | none | none shipped |
 
-Put plainly: **what a non-Claude-Code harness loses is dedicated executors (subagents), automatic
+Put plainly: **what a non-Claude-Code harness loses is the kit's dedicated executors (its subagent definitions), automatic
 blocking, and — on Antigravity, Gemini CLI, Hermes Agent, and the Codex directory ZIP — automatic injection**
 (there you run `/harness-export`). Everything else keeps working, because it depends only on git and
 external processes: discipline (rules), procedure (skills), state (child session markers under
@@ -232,15 +219,17 @@ see the migration table in [CHANGELOG](CHANGELOG.md).
 
 ### Key Skills
 
-| Skill                      | Command                     | Description                                                                |
+For Claude Code name collisions, use `/hiway-kit:<name>`. [Claude Code skill names](https://code.claude.com/docs/en/skills#how-a-skill-gets-its-command-name)
+
+| Skill                      | Claude Code command         | Description                                                                |
 | -------------------------- | --------------------------- | -------------------------------------------------------------------------- |
 | `brainstorming`            | `/brainstorming`            | Design and spec for Large new features, before planning                    |
 | `plan-task`                | `/plan-task`                | Structured planning into `docs/plans/<date>-<slug>/plan.md`                |
 | `auto-dev`                 | `/auto-dev`                 | Run a completed plan through development and validation                    |
 | `web-research`             | `/web-research`             | Research with whatever search/docs/browser tools the session has           |
-| `review`                   | `/review`                   | Lint + adversarial `review-code` + `security-scan` (also works on Codex)   |
+| `review`                   | `/hiway-kit:review`         | Lint + adversarial `review-code` + `security-scan` (also works on Codex)   |
 | `multi-perspective-review` | `/multi-perspective-review` | 3-round deliberation across perspectives, consensus-driven                 |
-| `debug`                    | `/debug`                    | Diagnose an error, fix it with `fix-bugs`, confirm with `verify-code`      |
+| `debug`                    | `/hiway-kit:debug`          | Diagnose an error, fix it with `fix-bugs`, confirm with `verify-code`      |
 | `test`                     | `/test`                     | Run tests and fix failures                                                 |
 | `agent-creator`            | `/agent-creator`            | Create a project agent in `.claude/agents/` with valid frontmatter         |
 | `control-loop`             | `/control-loop`             | Coordinate worker sessions — investigate, decide, dispatch, verify, merge  |
@@ -300,11 +289,11 @@ Tier 2: project-local/   — Project-specific agents (user-defined)
 
 Larger work follows a 3-phase gate; small fixes don't need the ceremony:
 
-```
-Phase 1 (Planning)     → Remove ambiguity (brainstorming only for Large new features)
-Phase 2 (Development)  → Implement based on Phase 1 artifacts
-Phase 3 (Validation)   → Review + security scan
-```
+![Planning approval unlocks development, then passing development checks unlock validation](docs/architecture/diagrams/phase-gates/phase-gates.svg)
+
+Resolve P0 ambiguity and approve the plan before development. Development uses the plan as its input.
+Passing the development checks opens validation, which checks spec compliance before code review and
+the security scan.
 
 ### Model Selection
 
@@ -345,7 +334,7 @@ The plugin contains:
 - `tools/` — Python tools the skills call (kept out of `hooks/` because the OpenAI directory rejects `hooks/`)
 - `rules/` — governance rules injected by tier
 - `setup/` — git hooks (`pre-commit`, opt-in `git-hooks/`) and the setup-time session check
-- `.codex-plugin/plugin.json`, `plugin.json` — generated Codex/Antigravity manifests (don't hand-edit)
+- `.codex-plugin/plugin.json`, `plugin.json`, `.cursor-plugin/plugin.json` — generated Codex/Antigravity/Cursor manifests (don't hand-edit)
 
 The design philosophy (native-first, the four strands the kit fuses, harness × loop engineering) is
 written up in Korean in [docs/concepts.ko.md](docs/concepts.ko.md). Contributor details
@@ -363,30 +352,22 @@ Report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
 
 What the hooks do in a Claude Code session (install path B):
 
-```mermaid
-sequenceDiagram
-  participant U as You
-  participant CC as Claude Code
-  participant K as hiway-kit hooks (path B)
-  U->>CC: start a session
-  CC->>K: SessionStart
-  K-->>CC: environment check, then rules + active plans + LESSONS
-  CC->>K: PreToolUse (Read, Edit, Write of .env)
-  K-->>CC: blocked by protect-sensitive
-  CC->>K: PostToolUse after Edit or Write
-  K-->>CC: auto-format, only with the project's own formatter setup
-  CC->>K: Stop
-  K-->>CC: decision block if lint or the edited tests fail
-  CC->>CC: keeps fixing, then stops again
-  Note over U,K: These are the path B hooks. Path A (Anthropic directory) is a reduced edition, see Quick Install. Turn any hook off with HIWAY_KIT_DISABLE_HOOKS.
-```
+![Claude Code calls hiway-kit at session start, before sensitive tool use, after edits, and at Stop](docs/architecture/diagrams/path-b-hooks/path-b-hooks.svg)
+
+`SessionStart` checks the environment and injects rules, active plans, and available lessons.
+`PreToolUse` checks protected paths and `PostToolUse` uses the project's formatter configuration.
+`Stop` can ask Claude Code to fix lint or edited-test failures within its retry guards.
+Use `HIWAY_KIT_DISABLE_HOOKS` to disable a hook. Path A currently serves 5.5.1, which includes these hooks;
+once a reduced 5.9.1+ edition is accepted, path A has no hooks — see Quick Install.
 
 - **Hooks:** `protect-sensitive.py` runs on Edit/Write/MultiEdit/NotebookEdit/Read/Grep and blocks
-  sensitive file **paths**: `.env`, key and certificate files, SSH/cloud credential directories,
+  sensitive file **paths**: `.env` and its variants (`.env.local`, `.env-local`, `.envrc`; templates such as
+  `.env.example` pass), key and certificate files, SSH/cloud credential directories,
   `secrets/` directories, and *data or config* files named after credentials, secrets, tokens or
   passwords (`credentials.json`, `client_secret.json`, `api_token.yaml`), including modules named
   just that (`secrets.py`, `config.secret.ts`). Source, SQL and docs that only use such a word in a <!-- doc-ref-ok: 외부 사용자 레포의 예시 파일명 -->
-  compound name (`credential_collector.py`, `sp_rotate_secret.sql`) are not blocked, and nothing <!-- doc-ref-ok: 외부 사용자 레포의 예시 경로 -->
+  compound name (`credential_collector.py`, `sp_rotate_secret.sql`), and ordinary files under a directory <!-- doc-ref-ok: 외부 사용자 레포의 예시 경로 -->
+  with such a compound name (`credential-helper/go.mod`), are not blocked, and nothing <!-- doc-ref-ok: 외부 사용자 레포의 예시 경로 -->
   else in the kit guards what they contain.
   It matches paths only — it does not inspect `Bash` commands or scan commits; secret scanning of
   this repository is gitleaks in CI (every commit in each push/PR range) and
@@ -401,7 +382,7 @@ sequenceDiagram
   narrow it to a file type (`*.py`). Out of its reach by design: access through `Bash`, a hardlinked copy under another name,
   the contents of files outside the protected names, Grep over other directories, globs that narrow
   to data files (`*.json` or `cr*` can still select an ignored `credentials.json`), and Glob (it
-  returns names only). Codex does not register this hook.
+  returns names only). The shipped Codex manifest omits this hook. [Codex manifest selection](docs/harnesses.md#codex)
 - **Hidden characters:** text the hooks inject from your repository (plan titles, LESSONS) has
   zero-width, bidi-control and tag characters removed and marked `[hidden-chars-removed:N]`. This
   repository's own tracked text is gated to contain none (`scripts/check_unicode_safety.py`).
@@ -435,9 +416,9 @@ into a committed config, and that file then *is* the leak. So the list lives in 
 printf 'my-internal-project\nacme-codename\n' > .private-names   # already in .gitignore
 ```
 
-Any staged file containing one of those strings blocks the commit — **provided the hook
-installed in your repo is the one carrying this check**. With no `.private-names` the check
-is skipped and says so — it never reports protection it isn't providing.
+The hook checks staged text, including files whose paths contain tabs, newlines, or backslashes.
+It blocks the commit if it finds a listed string or cannot read the staged data. If
+`.private-names` is absent, the hook reports that it skipped the check.
 
 > **Check before you rely on it**: `grep -c private-names "$(git rev-parse --git-path hooks)/pre-commit"`.
 > A `0` means your installed hook predates this feature and the guard is **not** active.
