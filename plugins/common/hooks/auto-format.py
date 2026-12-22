@@ -125,17 +125,19 @@ def _validate_path(file_path: str) -> str | None:
     # 절대경로로 정규화 (ATK-010)
     abs_path = os.path.abspath(file_path)
 
-    # 심볼릭 링크 검증 (ATK-001)
+    # 심볼릭 링크 검증 (ATK-001) — 파일 **자신**이 링크면 거절한다. 조상 디렉토리의 링크(macOS
+    # `/tmp`·`/var`, 링크로 건 작업 폴더)까지 `realpath != abspath` 로 거절하면 그 아래 파일 전부가
+    # 조용히 포맷에서 빠진다(release-1214 C-3). 한 번 resolve 한 실제 경로를 끝까지 쓴다.
+    if os.path.islink(abs_path):
+        debug_log(f"Symlink detected: {abs_path}")
+        return None
     real_path = os.path.realpath(abs_path)
-    if real_path != abs_path:
-        debug_log(f"Symlink detected: {abs_path} -> {real_path}")
+
+    if not os.path.isfile(real_path):
+        debug_log(f"File not found: {real_path}")
         return None
 
-    if not os.path.isfile(abs_path):
-        debug_log(f"File not found: {abs_path}")
-        return None
-
-    return abs_path
+    return real_path
 
 
 def _get_file_dir(file_path: str) -> str:

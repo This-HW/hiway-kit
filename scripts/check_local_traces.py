@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Report maintainer-specific paths in Git-tracked text, including symlink targets.
+"""Report maintainer-specific traces in Git-tracked text, including symlink
+targets, and email addresses in tracked paths and text.
+
+Email addresses are reported by exclusion: every address is a finding unless it is
+one of the narrow allowances in ``email_allowed`` (each carries its reason). The
+report names the masked path, location, first character and length, never the address.
 
 An exception identifies one tracked line by path, 1-based line number and SHA-256
 of the line bytes without its line ending (UTF-16/32 with BOM is read as UTF-8).
@@ -29,6 +34,69 @@ TRACES = {
     ),
     "local-browser": re.compile(r"\baside\s+repl\b|\.aside/u/\d+/uploads\b"),
 }
+
+
+# Local part must start with a letter or digit and must not continue a word, an
+# escape (``\\n@x.y``) or a diff marker (``+@decorator``).
+EMAIL = re.compile(
+    r"(?<![\w.%+\\-])[A-Za-z0-9][A-Za-z0-9._%+-]*"
+    r"[@](?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}(?![\w-])"
+)
+# Reserved for documentation and tests; they never deliver mail (RFC 2606, RFC 6761).
+RESERVED_DOMAINS = {"example.com", "example.org", "example.net"}
+RESERVED_TLDS = {"example", "test", "invalid", "localhost"}
+# Public role mailboxes of third parties, written as (local, domain) so this file
+# holds no address literal. Exact addresses only: a whole vendor domain would also
+# admit a person's mailbox there.
+ROLE_MAILBOXES = {
+    # Commit attribution trailer that Claude Code asks contributors to use.
+    ("noreply", "anthropic.com"),
+    # Claude plugin directory review contact and its ticket thread sender.
+    ("directory", "anthropic.com"),
+    ("directory", "mail.anthropic.com"),
+    # OpenAI support case thread for the Codex directory submission.
+    ("support", "openai.com"),
+    # Cursor Marketplace publishing reply address quoted from its confirmation.
+    ("marketplace-publishing", "cursor.com"),
+}
+# The manifest's public author contact, allowed only in the manifest and the target
+# manifests generated from it (scripts/build-targets.py).
+MANIFEST = "plugins/common/.claude-plugin/plugin.json"
+MANIFEST_FILES = re.compile(r"plugins/common/(?:\.[a-z]+-plugin/)?plugin\.json")
+
+
+def manifest_author(root: Path, files: set) -> str:
+    if MANIFEST not in files:
+        return ""
+    try:
+        author = json.loads((root / MANIFEST).read_text(encoding="utf-8"))["author"]
+        mail = author["email"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    return mail.lower() if isinstance(mail, str) else ""
+
+
+def email_allowed(mail: str, name: str, author: str) -> bool:
+    local, domain = mail.lower().rsplit("@", 1)
+    if domain == "users.noreply.github.com":  # GitHub's own no-reply alias
+        return True
+    if domain in RESERVED_DOMAINS or domain.rsplit(".", 1)[-1] in RESERVED_TLDS:
+        return True
+    if local == "git":  # SSH transport user in a clone URL, not a mailbox
+        return True
+    if (local, domain) in ROLE_MAILBOXES:
+        return True
+    return (
+        bool(author) and mail.lower() == author and bool(MANIFEST_FILES.fullmatch(name))
+    )
+
+
+def email_findings(content: str, name: str, author: str) -> list:
+    return [
+        f"email {m.group()[0]}… ({len(m.group())} chars)"
+        for m in EMAIL.finditer(content)
+        if not email_allowed(m.group(), name, author)
+    ]
 
 
 class PolicyError(ValueError):
@@ -89,6 +157,7 @@ def load_exceptions(root: Path) -> set[tuple[str, int, str]]:
 
 
 def display_path(name: str) -> str:
+    name = EMAIL.sub("email-redacted", name)
     for kind, pattern in TRACES.items():
         name = pattern.sub(f"/<{kind}>", name)
     return name.replace("\n", "\\n").replace("\r", "\\r")
@@ -114,9 +183,13 @@ def main() -> int:
         print(f"{POLICY}: invalid policy path or exception")
         return 1
 
+    author = manifest_author(root, set(files))
     failed = False
     scanned = 0
     for name in files:
+        for kind in email_findings(name, name, author):
+            print(f"{display_path(name)}: path: {kind}")
+            failed = True
         path = root / name
         try:
             if not path.parent.resolve().is_relative_to(root):
@@ -143,6 +216,7 @@ def main() -> int:
             kinds = [
                 kind for kind, pattern in TRACES.items() if pattern.search(content)
             ]
+            kinds += email_findings(content, name, author)
             if not kinds:
                 continue
             key = (name, number, hashlib.sha256(line).hexdigest())

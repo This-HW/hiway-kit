@@ -205,6 +205,13 @@ PYEOF
     red "pytest 수집 0 — testpaths 붕괴 (pytest.ini 확인)"
   else
     red "pytest failed (see: $PYTEST_PY -m pytest)"
+    # 실패 이름과 요약을 인용한다 — $TMPD 는 종료 때 지워지고 전체 실행은 길어서,
+    # 인쇄하지 않으면 간헐 실패의 근거가 게이트와 함께 사라진다(warning-signal §측정 2).
+    grep -E '^(FAILED|ERROR) ' "$TMPD/pytest" | head -20 | sed 's/^/      /'
+    grep -E '^(=+ )?[0-9]+ (failed|passed|error|errors)\b.* in [0-9.]+s' "$TMPD/pytest" | tail -1 | sed 's/^/      /'
+    PYTEST_KEEP="$(mktemp "${TMPDIR:-/tmp}/ckkit-pytest.XXXXXX")" \
+      && cp "$TMPD/pytest" "$PYTEST_KEEP" \
+      && printf '      전체 출력: %s\n' "$PYTEST_KEEP"
   fi
 else
   red "pytest unavailable — install pytest to verify tests"
@@ -629,9 +636,7 @@ hdr "15. AGENTS.md 크기 예산 (W-022 R7)"
 # Codex의 project_doc_max_bytes(기본 32 KiB)는 전역(~/.codex/AGENTS.md) → git-root →
 # cwd AGENTS.md를 **병합한 총량**에 걸리고, 넘으면 cwd에 가까운 파일부터 **조용히
 # 잘린다**(경고 없음) — docs/research/2026-08-27-superpowers-distribution.md 부록.
-# 이 레포의 AGENTS.md 혼자 32 KiB를 다 써버리면 사용자의 전역 AGENTS.md와 합쳐지는
-# 순간 어느 쪽이든 잘릴 여지가 남는다. 그래서 32 KiB 자체가 아니라 그 75%인
-# 24,576 B를 이 레포 몫의 보수적 상한으로 둔다 — 나머지는 사용자의 전역 파일 몫.
+# 공통 상한은 Antigravity의 파일당 한도를 따르며 Codex의 병합 예산에도 여유를 남긴다.
 # **상한 값의 SSOT 는 배포되는 코드**다 — `export_harness.py::ENTRYPOINT_SOFT_CAP`.
 # 여기 숫자를 다시 적으면 둘이 갈리고, 갈리는 순간 게이트와 소비자가 서로 다른 기준으로
 # 판정한다(F-023: 복제 로직은 반드시 드리프트한다). 읽지 못하면 **red** 다 — 상한을
@@ -647,11 +652,11 @@ fi
 if [ -f AGENTS.md ]; then
   AGENTS_BYTES=$(wc -c <AGENTS.md | tr -d ' ')
   if [ "$AGENTS_BYTES" -le "$CONV_SIZE_CAP" ]; then
-    green "AGENTS.md ${AGENTS_BYTES}B ≤ ${CONV_SIZE_CAP}B (Codex project_doc_max_bytes 32KiB의 75% 보수 상한)"
+    green "AGENTS.md ${AGENTS_BYTES}B ≤ ${CONV_SIZE_CAP}B (Antigravity 파일당 상한)"
   else
-    red "AGENTS.md ${AGENTS_BYTES}B > ${CONV_SIZE_CAP}B — Codex에서 전역 AGENTS.md와 병합 시 잘릴 수 있다"
+    red "AGENTS.md ${AGENTS_BYTES}B > ${CONV_SIZE_CAP}B — Antigravity에서 파일 끝의 규범이 잘릴 수 있다"
     echo "      → plugins/common/tools/export_harness.py의 CONVENTIONS_INLINE에서 항목을 빼거나"
-    echo "        rules/*.md 원문을 줄여라. (병합 총량 상한이므로 이 파일 혼자 다 쓰면 안 된다)"
+    echo "        rules/*.md 원문을 줄여라."
   fi
 else
   red "AGENTS.md 없음 — ./scripts/export-harness.sh 로 먼저 생성하라"

@@ -23,6 +23,7 @@ import json
 import os
 import pathlib
 import re
+import stat
 import subprocess
 import sys
 
@@ -50,6 +51,23 @@ def _plugin_name() -> str:
 PLUGIN = _plugin_name()
 
 
+def _open_regular(path):
+    """정규 파일이면 읽기용 바이너리 파일 객체, 아니면(FIFO·장치·디렉토리) OSError.
+
+    `open()` 은 FIFO 에서 writer 가 생길 때까지 **무기한** 멈춘다 — 동기 SessionStart 훅이
+    거기서 서면 세션 시작 전체가 붙들린다(release-1214 C-5). `O_NONBLOCK` 으로 열고 `fstat` 으로
+    정규 파일인지 확인한 뒤에만 넘긴다. 심링크는 따라간다(대상이 정규 파일이어야 한다).
+    """
+    fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"not a regular file: {path}")
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def stale_venv_interp(venv_dir):
     """venv 콘솔 스크립트의 shebang이 이 venv 밖 python을 가리키면 그 경로를 반환한다.
 
@@ -73,7 +91,7 @@ def stale_venv_interp(venv_dir):
         return None
     for entry in entries:
         try:
-            with open(entry, "rb") as fh:
+            with _open_regular(entry) as fh:
                 first = fh.readline(512)
         except OSError:
             continue  # 디렉토리·깨진 심링크·권한 — 다음 후보로
@@ -109,7 +127,7 @@ def _frontmatter_name(path: pathlib.Path):
     검사 전체를 죽이지 않게 한다.
     """
     try:
-        with open(path, "rb") as fh:
+        with _open_regular(path) as fh:
             head = fh.read(8192).decode("utf-8", "replace")
     except OSError:
         return None
@@ -226,7 +244,7 @@ def _read_json(path: pathlib.Path):
     사라졌다(리뷰 L-005) — 깨진 설정과 같이 None 으로 본다.
     """
     try:
-        with open(path, "rb") as fh:
+        with _open_regular(path) as fh:
             raw = fh.read(_JSON_READ_LIMIT + 1)
     except OSError:
         return None

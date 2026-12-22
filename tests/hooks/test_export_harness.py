@@ -19,6 +19,17 @@ def _load_module() -> ModuleType:
 _mod = _load_module()
 
 
+def test_antigravity_entrypoint_warning_at_utf8_byte_boundary(capsys):
+    target = Path("AGENTS.md")
+    at_limit = "가" * 8000
+    _mod._warn_if_oversized(target, at_limit)
+    assert capsys.readouterr().err == ""
+    _mod._warn_if_oversized(target, at_limit + "a")
+    warning = capsys.readouterr().err
+    assert "24,001B" in warning and "24,000B" in warning
+    assert "Antigravity" in warning
+
+
 def _fake_plugin_root(tmp_path: Path, rules: dict, *, complete: bool = True) -> Path:
     """가짜 규범 소스.
 

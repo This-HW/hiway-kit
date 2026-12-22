@@ -212,6 +212,7 @@ ISOLATION_NOTE_DOCS = frozenset(
         "skills/auto-dev/SKILL.md",
         "skills/debug/SKILL.md",
         "skills/multi-perspective-review/examples.md",
+        "skills/plan-task/references/task-tools-fallback.md",  # 수정 에이전트의 병렬 위임 제약
         "skills/test/SKILL.md",
     }
 )

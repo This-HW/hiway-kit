@@ -706,3 +706,66 @@ def test_dual_install_check_failure_is_isolated_and_named(tmp_path, monkeypatch)
     warnings = mod.collect_warnings()
     assert any("이중 설치 검사 내부 오류" in w for w in warnings)
     assert any("/old/path/former-location/.venv/bin/python" in w for w in warnings)
+
+
+# ── release-1214 FX1 (C-5): FIFO 에서 멈추지 않는다 + hooks.json 에 timeout ─────────
+
+
+def _run_bounded(project, config, timeout=8):
+    """실제 프로세스 — 수정 전에는 FIFO `open()` 이 무기한 멈추므로 in-process 로 돌릴 수 없다."""
+    try:
+        return subprocess.run(
+            [sys.executable, str(SCRIPT)],
+            input="{}",
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=str(project),
+            env={
+                "HOME": str(project),
+                "PATH": "/usr/bin:/bin:/usr/local/bin",
+                "CLAUDE_PROJECT_DIR": str(project),
+                "CLAUDE_CONFIG_DIR": str(config),
+            },
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"session-check 가 {timeout}s 안에 끝나지 않았다 — FIFO open() 에서 멈췄다")
+
+
+@pytest.mark.parametrize(
+    "fifo_rel",
+    [
+        ".claude/agents/review-code.md",  # 이름 충돌 검사의 frontmatter 읽기
+        ".claude/skills/review/SKILL.md",
+        ".venv/bin/pytest",  # 낡은 venv 검사의 shebang 읽기
+        ".claude/settings.json",  # 이중 설치 검사의 JSON 읽기
+        "cfg/plugins/installed_plugins.json",  # 같은 검사 — CLAUDE_CONFIG_DIR 쪽
+    ],
+)
+def test_fifo_in_scanned_paths_does_not_block(tmp_path, fifo_rel):
+    import os
+
+    _init_repo(tmp_path)
+    config = tmp_path / "cfg"
+    config.mkdir(exist_ok=True)
+    fifo = tmp_path / fifo_rel
+    fifo.parent.mkdir(parents=True, exist_ok=True)
+    os.mkfifo(fifo)
+    r = _run_bounded(tmp_path, config)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["hookSpecificOutput"]["hookEventName"] == "SessionStart"
+
+
+def test_every_registered_hook_has_timeout():
+    """동기 SessionStart 훅에 timeout 이 없으면 멈춘 훅이 세션 시작을 하네스 기본값까지 붙든다.
+    session-check 만 빠져 있었다(C-5) — 나열하지 않고 등록된 훅 전부를 본다."""
+    data = json.loads((SETUP_DIR.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    missing = [
+        (event, hook.get("args", [hook.get("command")])[-1])
+        for event, groups in data["hooks"].items()
+        for group in groups
+        for hook in group["hooks"]
+        if not isinstance(hook.get("timeout"), int) or hook["timeout"] <= 0
+    ]
+    assert missing == [], missing

@@ -864,3 +864,77 @@ class TestParseFailure:
         """경계: 판정 로직 자체의 예외는 기존대로 허용(fail-open)."""
         with patch.object(_mod, "check_protected", side_effect=RuntimeError("boom")):
             assert run_main({"tool_name": "Read", "tool_input": {"file_path": "README.md"}}) == 0
+
+
+# ── 릴리스 감사 C2-4·C2-6 (2026-12-14): 약속(.env*)과 실물을 맞추고 오탐 세 갈래를 줄인다 ──────
+# 표 하나로 고정한다 — 막는 것과 막지 않는 것을 같이 적어야 넓히면서 오탐을 늘리지 않았는지 보인다.
+
+ENV_FAMILY_BLOCKED = [
+    ".env", ".env.local", ".env.production", "config/.env",
+    ".envrc",  # direnv — 보통 `export SECRET=…`
+    ".env-local", ".env_prod", ".env.local.bak", ".env.ts",
+    "prod.env", "deploy/app.env", "config/app.env.local", "prod.env.json",
+]
+
+ENV_FAMILY_ALLOWED = [
+    # 템플릿 예외는 유지 — 시크릿 없는 placeholder 가 정상이다
+    ".env.example", ".env.sample", ".env.template", ".env.dist", ".env.local.example",
+    # 이름 속 `.env.` 가 든 소스·문서
+    "src/app.env.ts", "src/config.env.d.ts", "docs/prod.env.md",
+    # `.env` 로 시작하지 않는 이름
+    "src/environment.ts", ".environment", "env.py", "venv/bin/activate",
+]
+
+FALSE_POSITIVES_FIXED = [
+    # 디렉토리 이름의 키워드는 그 안의 일반 파일을 막지 않는다
+    "credential-helper/go.mod",
+    "aws-secrets-manager/Makefile",
+    "charts/credential-provider/values.yaml",
+    "tools/secret-scanner/Dockerfile",
+    # 소스·문서 이름 속 SSH 낱말
+    "tests/test_known_hosts.py",
+    "docs/id_rsa_rotation.md",
+    "src/ssh/id_ed25519_parser.go",
+]
+
+STILL_BLOCKED_AFTER_NARROWING = [
+    # 이름 그대로인 보관소 디렉토리, 그리고 낱말이 키워드·수식어뿐인 디렉토리
+    "secrets/go.mod", "credentials/values.yaml", "prod-secrets/db.yaml", "app_credentials/x.txt",
+    # 파일 이름의 키워드(데이터·설정)
+    "credential-helper/credentials.json", "charts/x/secret-values.yaml",
+    # SSH 키·known_hosts 는 소스·문서가 아니면 이름 어디에 있어도 막는다
+    "id_rsa", "id_rsa.pub", "keys/id_rsa_work", "backup/id_ed25519.old", "known_hosts", "ssh/known_hosts.bak",
+    "/fixture/account/.ssh/config",
+]
+
+
+@pytest.mark.parametrize("path", ENV_FAMILY_BLOCKED + STILL_BLOCKED_AFTER_NARROWING)
+def test_audit_table_blocked(path):
+    assert check_protected(path)[0], path
+
+
+@pytest.mark.parametrize("path", ENV_FAMILY_ALLOWED + FALSE_POSITIVES_FIXED)
+def test_audit_table_allowed(path):
+    assert not check_protected(path)[0], path
+
+
+@pytest.mark.parametrize("name", [".envrc", ".env-local", ".env_prod"])
+def test_env_variants_blocked_by_real_hook_process(name):
+    payload = json.dumps({"tool_name": "Read", "tool_input": {"file_path": f"/p/{name}"}})
+    assert _run_hook_process(payload) == 2
+
+
+def test_project_yarnrc_yml_is_not_blocked_but_home_one_is(tmp_path, monkeypatch):
+    """Yarn 2+ — 프로젝트 `.yarnrc.yml` 은 커밋되는 설정(nodeLinker·yarnPath)이라 막지 않는다. `yarn npm
+    login` 이 토큰을 쓰는 홈의 `~/.yarnrc.yml` 은 막는다."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    assert not check_protected(str(tmp_path / "proj" / ".yarnrc.yml"))[0]
+    assert check_protected(str(home / ".yarnrc.yml"))[0]
+    assert check_protected("~/.yarnrc.yml")[0]
+    assert check_protected(str(tmp_path / "proj" / ".yarnrc"))[0]  # Yarn 1 이름은 그대로 막는다
+
+
+def test_envrc_is_a_glob_probe():
+    assert _mod.glob_block_reason("*envrc")[0]

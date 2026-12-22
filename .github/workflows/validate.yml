@@ -305,8 +305,15 @@ jobs:
           GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          DIRECTORY_HOLD: ${{ vars.DIRECTORY_HOLD }}
         run: |
           set -euo pipefail
+          # 보류 스위치 — 저장소 변수가 비어 있지 않으면(값의 뜻은 풀이하지 않는다) 갱신하지 않는다.
+          # 작업을 건너뛰지 않고 경고를 남긴다: 풀기를 잊으면 디렉토리 사용자만 낡은 버전에 남는다.
+          if [ -n "$DIRECTORY_HOLD" ]; then
+            echo "::warning title=directory branch held::DIRECTORY_HOLD is set - the directory branch was not updated. Delete the repository variable to resume on the next main push."
+            exit 0
+          fi
           if git ls-remote --exit-code --heads origin directory >/dev/null; then
             git fetch --no-tags origin directory:refs/heads/directory
           fi

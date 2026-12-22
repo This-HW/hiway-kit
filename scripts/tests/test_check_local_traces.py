@@ -162,3 +162,147 @@ def test_policy_path_containment(repo, escape):
     assert result.returncode == 1
     assert "path" in result.stdout
     assert str(outside) not in result.stdout + result.stderr
+
+
+def address(local, domain):
+    # Built at runtime so this test file never holds a literal the scanner would flag.
+    return "@".join((local, domain))
+
+
+@pytest.mark.parametrize(
+    "mail",
+    [
+        address("sample.person", "gmail.com"),
+        address("contact", "personal-domain.com"),
+        address("a.b+tag", "mail.co.kr"),
+    ],
+)
+def test_reports_email_by_location_without_address(repo, mail):
+    stage(repo, DOC, f"title\nreach me at ({mail}) today\n".encode())
+    result = check(repo)
+    assert result.returncode == 1
+    assert f"{DOC}:2: email {mail[0]}… ({len(mail)} chars)" in result.stdout
+    assert mail not in result.stdout + result.stderr
+    assert mail.split("@")[1] not in result.stdout + result.stderr
+
+
+def test_reports_email_in_tracked_path_even_for_binary_files(repo):
+    mail = address("sample.person", "mailbox.io")
+    name = Path("docs", mail, "image.png")
+    (repo / name).parent.mkdir(parents=True)
+    stage(repo, name, b"\x00binary")
+    result = check(repo)
+    assert result.returncode == 1
+    assert f": path: email {mail[0]}… ({len(mail)} chars)" in result.stdout
+    assert mail not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("defect", ["content", "unreadable"])
+def test_redacts_email_from_other_path_diagnostics(repo, defect):
+    mail = address("sample.person", "mailbox.io")
+    name = Path("docs", mail, "note.md")
+    (repo / name).parent.mkdir(parents=True)
+    stage(repo, name, home_path("Users", "sample").encode())
+    if defect == "unreadable":
+        (repo / name).unlink()
+    result = check(repo)
+    assert result.returncode == 1
+    assert {
+        "content": ":1: absolute-home",
+        "unreadable": ": cannot read tracked path",
+    }[defect] in result.stdout
+    assert mail not in result.stdout + result.stderr
+    assert mail.split("@")[1] not in result.stdout + result.stderr
+
+
+def test_reserved_email_is_allowed_in_tracked_path(repo):
+    name = Path("docs", address("sample.person", "example.com"), "note.md")
+    (repo / name).parent.mkdir(parents=True)
+    stage(repo, name, b"clean")
+    assert check(repo).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        address("dev", "users.noreply.github.com"),
+        address("123+dev", "users.noreply.github.com"),
+        address("t", "example.com"),
+        address("t", "example.org"),
+        address("t", "example.net"),
+        address("t", "host.example"),
+        address("t", "example.invalid"),
+        address("t", "repo.test"),
+        address("t", "box.localhost"),
+        address("noreply", "anthropic.com"),
+        address("directory", "anthropic.com"),
+        address("directory", "mail.anthropic.com"),
+        address("support", "openai.com"),
+        address("marketplace-publishing", "cursor.com"),
+        address("git", "github.com") + ":owner/repo.git",
+        "+" + address("", "pytest.mark.parametrize"),
+        "\\n" + address("", "os.popen"),
+        "\\n" + address("n", "os.popen"),
+        address("@decorator", "x.y"),
+    ],
+)
+def test_email_exclusions_are_narrow(repo, text):
+    stage(repo, DOC, f"line {text}\n".encode())
+    result = check(repo)
+    assert result.returncode == 0, result.stdout
+
+
+def test_reserved_name_inside_real_domain_is_still_reported(repo):
+    for domain in ("example.com.evil.io", "notexample.com", "anthropic.com.io"):
+        stage(repo, DOC, address("x", domain).encode())
+        assert f"{DOC}:1: email" in check(repo).stdout, domain
+    stage(repo, DOC, address("someone", "anthropic.com").encode())
+    assert f"{DOC}:1: email" in check(repo).stdout
+
+
+def write_manifest(repo, mail):
+    manifest = "plugins/common/.claude-plugin/plugin.json"
+    (repo / manifest).parent.mkdir(parents=True, exist_ok=True)
+    stage(repo, manifest, json.dumps({"author": {"email": mail}}).encode())
+    return manifest
+
+
+def test_manifest_author_is_allowed_only_in_manifests(repo):
+    mail = address("owner", "mailbox.io")
+    write_manifest(repo, mail)
+    generated = "plugins/common/.codex-plugin/plugin.json"
+    (repo / generated).parent.mkdir(parents=True)
+    stage(repo, generated, json.dumps({"author": {"email": mail}}).encode())
+    assert check(repo).returncode == 0
+    stage(repo, DOC, f"Author ({mail})\n".encode())
+    result = check(repo)
+    assert result.returncode == 1
+    assert f"{DOC}:1: email" in result.stdout
+    assert "plugin.json" not in result.stdout
+    assert mail not in result.stdout
+
+
+def test_other_address_in_manifest_is_reported(repo):
+    write_manifest(repo, address("owner", "mailbox.io"))
+    other = "plugins/common/.cursor-plugin/plugin.json"
+    (repo / other).parent.mkdir(parents=True)
+    stage(repo, other, address("someone", "mailbox.io").encode())
+    assert f"{other}:1: email" in check(repo).stdout
+
+
+def test_email_line_can_take_a_reviewed_exception(repo):
+    line = f"quoted author {address('owner', 'mailbox.io')}".encode()
+    stage(repo, DOC, line)
+    assert check(repo).returncode == 1
+    policy(
+        repo,
+        [
+            {
+                "path": DOC,
+                "line": 1,
+                "sha256": hashlib.sha256(line).hexdigest(),
+                "reason": "Historical record quoting a public manifest field",
+            }
+        ],
+    )
+    assert check(repo).returncode == 0

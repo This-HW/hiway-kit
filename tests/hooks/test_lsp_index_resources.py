@@ -38,6 +38,20 @@ class ResourceContracts(unittest.TestCase):
         self.addCleanup(lambda: self.finish(p))
         return p
 
+    def exiting_child(self):
+        # The leader must still exist when ResourceGuard reads its pgid: macOS
+        # answers ESRCH for an unreaped zombie. It exits once stdin is closed.
+        p = subprocess.Popen([sys.executable, "-B", "-c", "import sys; sys.stdin.read()"],
+                             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(lambda: self.finish(p))
+        return p
+
+    @staticmethod
+    def leader_exit(p):
+        p.stdin.close()
+        p.wait(timeout=5)
+
     @staticmethod
     def finish(p):
         if p.poll() is None:
@@ -107,13 +121,18 @@ class ResourceContracts(unittest.TestCase):
             ResourceGuard(p, Deadline(2))
         self.assertEqual(error.exception.reason, "index_unavailable")
 
+    def test_child_exited_before_guard_is_reported_as_exit(self):
+        p = self.exiting_child()
+        self.leader_exit(p)
+        with self.assertRaises(IndexUnavailable) as error:
+            ResourceGuard(p, Deadline(2))
+        self.assertEqual(error.exception.reason, "index_unavailable")
+        self.assertIn("exited before", error.exception.message)
+
     def test_reap_sampler_failure_uses_fixed_reason(self):
-        p = subprocess.Popen([sys.executable, "-B", "-c", "import time; time.sleep(0.1)"],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
-        self.addCleanup(lambda: p.wait(timeout=3))
+        p = self.exiting_child()
         g = ResourceGuard(p, Deadline(2), sampler=lambda _d: (_ for _ in ()).throw(OSError("sampling failed")))
-        p.wait(timeout=2)
+        self.leader_exit(p)
         with self.assertRaises(IndexUnavailable) as error:
             g.reap()
         self.assertEqual(error.exception.reason, "index_unavailable")
@@ -239,9 +258,7 @@ class ResourceContracts(unittest.TestCase):
 
     def test_leader_exit_sampling_uses_cleanup_deadline(self):
         now = [0.0]
-        p = subprocess.Popen([sys.executable, "-B", "-c", "pass"], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        self.addCleanup(lambda: p.wait(timeout=3))
+        p = self.exiting_child()
         deadline = Deadline(5, started=0, reserve=1, clock=lambda: now[0])
         sampled = []
 
@@ -251,7 +268,7 @@ class ResourceContracts(unittest.TestCase):
             return []
 
         guard = ResourceGuard(p, deadline, sampler=sampler)
-        p.wait(timeout=2)
+        self.leader_exit(p)
         now[0] = 4.5  # past the work cutoff but within the cleanup reserve
         guard.start()
         guard.thread.join(timeout=1)
@@ -262,9 +279,7 @@ class ResourceContracts(unittest.TestCase):
         guard.close()
 
     def test_reap_post_join_sample_rejects_late_group_member(self):
-        p = subprocess.Popen([sys.executable, "-B", "-c", "pass"], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        self.addCleanup(lambda: p.wait(timeout=3))
+        p = self.exiting_child()
         calls = [0]
 
         def sampler(_deadline):
@@ -274,7 +289,7 @@ class ResourceContracts(unittest.TestCase):
             return []
 
         guard = ResourceGuard(p, Deadline(3), sampler=sampler)
-        p.wait(timeout=2)
+        self.leader_exit(p)
         guard.start()
         guard.thread.join(timeout=1)  # sample 1: monitor exit
         with self.assertRaises(IndexUnavailable):
@@ -283,9 +298,7 @@ class ResourceContracts(unittest.TestCase):
 
     def test_kill_pre_signal_sample_uses_cleanup_deadline(self):
         now = [4.5]
-        p = subprocess.Popen([sys.executable, "-B", "-c", "pass"], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        self.addCleanup(lambda: p.wait(timeout=3))
+        p = self.exiting_child()
         deadline = Deadline(5, started=0, reserve=1, clock=lambda: now[0])
         calls = [0]
 
@@ -297,7 +310,7 @@ class ResourceContracts(unittest.TestCase):
             return []
 
         guard = ResourceGuard(p, deadline, sampler=sampler)
-        p.wait(timeout=2)
+        self.leader_exit(p)
         with patch("lsp_index_resources.os.killpg") as kill_group:
             guard._kill()
         kill_group.assert_called_once_with(p.pid, signal.SIGKILL)

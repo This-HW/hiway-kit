@@ -225,7 +225,7 @@ Claude의 frontmatter·훅·Agent 계약을 Codex나 다른 하네스에 그대�
 
 Codex 개인 설정은 `$CODEX_HOME/config.toml`(미설정 시 `~/.codex`)과 사용자 지침에 둔다. 오케스트레이터가
 다른 `CODEX_HOME`을 넣으면 그 홈의 파일이다. 설치된 CLI의 `--help`와
-[공식 설정 문서](https://developers.openai.com/codex/config-reference)를 확인한다.
+[공식 설정 문서](https://learn.chatgpt.com/docs/config-file/config-reference)를 확인한다.
 profile은 `$CODEX_HOME/<name>.config.toml`을 `--profile <name>`으로 고른다(0.134.0+, 0.172.0 확인 —
 [설정 레이어](https://github.com/openai/codex/blob/3d86e43b075adeba2193ec5c22ac92f55afd82e6/codex-rs/config/src/loader/mod.rs#L126-L138) ·
 [`CODEX_HOME` 기본값](https://github.com/openai/codex/blob/3d86e43b075adeba2193ec5c22ac92f55afd82e6/codex-rs/utils/home-dir/src/lib.rs#L5-L7) ·

@@ -22,12 +22,13 @@ gate-time staleness에 대한 정직한 입장(적대적 리뷰 F1):
   verify를 재실행해 stale-true를 false로 되돌린다. 자동화하지 않는 이유: verify가
   side-effect(재배포 등)를 가질 수 있고 재귀·지연 부채가 생긴다. status=빠른 원장, verify=재증명.
 
-스키마: [{ "id", "description", "acceptance", "verify", "passes": bool, "evidence"?: str }]
+스키마: [{ "id": str, "description": str, "acceptance": str, "verify": nonempty str,
+          "passes": bool, "evidence"?: str }]
 
 CLI (scripts/checklist.sh 래퍼로 호출):
   checklist.py init   <plan_dir>            # stdin의 JSON 배열로 checklist 생성(passes=false 강제)
   checklist.py show   <plan_dir>            # 사람용 목록
-  checklist.py status <plan_dir>            # 빠른 원장 조회: 0=전부 pass 1=미완/손상 3=부재
+  checklist.py status <plan_dir>            # 빠른 원장 조회: 0=전부 pass 1=미완/손상/심링크·레포 밖 3=부재
   checklist.py verify <plan_dir>            # 전 항목 verify 재실행(opt-in 재증명): 0/1/3
   checklist.py complete <plan_dir> <id>    # 아이템 verify 실행 → exit 0이면 passes=true
 """
@@ -38,6 +39,7 @@ import fcntl
 import json
 import os
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -92,13 +94,19 @@ def _lock(path: Path):
     d = Path(tempfile.gettempdir()) / f"claude-{uid}"
     try:
         d.mkdir(mode=0o700, exist_ok=True)
+        # `exist_ok=True` 는 이미 있는 디렉토리를 그대로 받고 `mode=` 는 생성 때만 적용된다 — 공용
+        # /tmp 에서 남이 선점한(소유자가 다르거나 남이 쓸 수 있는, 또는 심링크인) 디렉토리면 그 안에
+        # 락 파일을 열지 않는다. feedback_ledger._lock_dir_is_safe 와 같은 기준이다(감사 C2-9).
+        if not _lock_dir_is_safe(d):
+            raise OSError(f"unsafe lock directory: {d}")
         fd = os.open(
             str(d / f"checklist_{key}.lock"),
             os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW,
             0o600,
         )
         fh = os.fdopen(fd, "w")
-    except Exception:
+    except Exception as e:
+        print(f"[checklist] lock unavailable ({e}) — proceeding unlocked", file=sys.stderr)
         yield
         return
     locked = False
@@ -126,16 +134,84 @@ def _lock(path: Path):
             fh.close()
 
 
+def _lock_dir_is_safe(d: Path) -> bool:
+    """실제 디렉토리 · 내 소유 · 남이 쓸 수 없음. `lstat` — 심링크는 그 자체로 거절한다."""
+    try:
+        st = os.lstat(str(d))
+    except OSError:
+        return False
+    if not stat.S_ISDIR(st.st_mode):
+        return False
+    try:
+        if st.st_uid != os.getuid():
+            return False
+    except AttributeError:
+        pass
+    return not st.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+
+
+def _read_regular_json(path: Path):
+    real = _contained(path)
+    fd = os.open(real, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, encoding="utf-8") as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"checklist 가 정규 파일이 아니다: {path}")
+        return json.load(stream)
+
+
+def _load_strict(path: Path, cmd: str) -> list[dict] | int:
+    """status·verify 공용 판정 — 항목 리스트, 또는 그대로 돌려줄 종료 코드.
+
+    3 은 **아무것도 놓여 있지 않을 때만**이다(끊긴 심링크도 «무언가 있음»). 경로는 `_contained` 로
+    한 번만 해석해 그 결과를 읽는다 — 심링크·레포 밖 해석은 FAIL(1). 손상·빈 리스트·비 리스트도 FAIL(1):
+    `_read` 처럼 `[]` 로 뭉개면 «부재»로 보여 게이트가 건너뛴다(감사 C2-3·C2-5).
+    """
+    if not path.exists() and not path.is_symlink():
+        return 3
+    try:
+        items = _read_regular_json(path)
+    except ValueError as e:
+        # json.JSONDecodeError 도 ValueError 다 — 메시지로 구분된다.
+        print(f"[checklist] {cmd}: 거부/파싱 실패 → FAIL: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"[checklist] {cmd}: 읽기 실패 → FAIL: {e}", file=sys.stderr)
+        return 1
+    if not isinstance(items, list) or not items:
+        # 존재하는데 빈 리스트/비-리스트 = 변조·손상 (init은 빈 배열을 쓰지 않음) → FAIL.
+        print(
+            f"[checklist] {cmd}: 파일이 존재하나 비어있음/비-리스트 → FAIL",
+            file=sys.stderr,
+        )
+        return 1
+    for index, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            reason = "JSON 객체가 필요함"
+        elif not isinstance(item.get("passes"), bool):
+            reason = "'passes' 불리언이 필요함"
+        elif invalid_fields := [
+            field for field in _REQUIRED_FIELDS if not isinstance(item.get(field), str)
+        ]:
+            reason = f"문자열 필드가 필요함: {', '.join(invalid_fields)}"
+        elif not item["verify"].strip():
+            reason = "'verify'가 비어 있음"
+        elif not isinstance(item.get("evidence", ""), str):
+            reason = "'evidence'는 문자열이어야 함"
+        else:
+            continue
+        print(f"[checklist] {cmd}: 항목 {index} 손상: {reason} → FAIL", file=sys.stderr)
+        return 1
+    return items
+
+
 def _read(path: Path) -> list[dict]:
     # 읽기 경로도 봉쇄한다 — 거부는 예외로 올려 exit 2 로 멈춘다(조용히 []를 돌려주면 완료 게이트가
     # "체크리스트 없음"으로 건너뛴다).
-    if path.exists() or path.is_symlink():
-        _contained(path)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = _read_regular_json(path)
     except FileNotFoundError:
         return []
-    except Exception as e:
+    except (json.JSONDecodeError, UnicodeError) as e:
         print(f"[checklist] parse error: {e}", file=sys.stderr)
         return []
     return data if isinstance(data, list) else []
@@ -254,22 +330,10 @@ def cmd_status(plan_dir: Path) -> int:
     통과한다. 파일이 '존재하면' 반드시 비어있지 않은 리스트여야 하며, 아니면 FAIL(1).
     진짜로 파일이 없을 때만 3(스킵)이다.
     """
-    path = checklist_path(plan_dir)
-    if not path.exists():
-        return 3
-    try:
-        items = json.loads(path.read_text(encoding="utf-8"))
-    except Exception as e:
-        print(f"[checklist] status: 파싱 실패 → FAIL(손상): {e}", file=sys.stderr)
-        return 1
-    if not isinstance(items, list) or not items:
-        # 존재하는데 빈 리스트/비-리스트 = 변조·손상 (init은 빈 배열을 쓰지 않음) → FAIL.
-        print(
-            "[checklist] status: 파일이 존재하나 비어있음/비-리스트 → FAIL",
-            file=sys.stderr,
-        )
-        return 1
-    pending = [str(it.get("id", "?")) for it in items if not it.get("passes")]
+    items = _load_strict(checklist_path(plan_dir), "status")
+    if isinstance(items, int):
+        return items
+    pending = [it["id"] for it in items if not it["passes"]]
     if pending:
         print(
             f"[checklist] 미완 {len(pending)}개: {', '.join(pending)}", file=sys.stderr
@@ -365,47 +429,42 @@ def cmd_verify(plan_dir: Path) -> int:
     """모든 항목의 verify를 지금 재실행해 passes를 현재 상태로 재판정(opt-in 재증명).
 
     flip 후 회귀한 stale-true 항목을 false로 되돌린다. exit 0=전부 현재도 통과,
-    1=미완/실패, 3=checklist 부재. verify가 side-effect를 가질 수 있어(재배포 등)
+    1=미완/실패/손상/봉쇄 거부, 3=checklist 부재. verify가 side-effect를 가질 수 있어(재배포 등)
     verify-done 기본 경로가 아니라 명시적 opt-in 명령이다 — 자동 게이트(§8)는 status를
     쓴다(F1은 '해소'가 아니라, 재증명이 필요할 때 이 명령으로 하도록 제공).
     """
     path = checklist_path(plan_dir)
-    if not path.exists():
-        return 3
-    items = _read(path)
-    if not items:
-        print("[checklist] verify: 비어있음/부재", file=sys.stderr)
-        return 3
+    items = _load_strict(path, "verify")
+    if isinstance(items, int):
+        return items
     # verify 결과를 id별로 모아두고(락 밖 실행), 기록은 락 안에서 최신 파일에 병합한다 —
     # 전체 스냅샷을 그대로 덮어쓰면 실행 중 들어온 동시 pass/신규 항목을 잃는다(적대적 리뷰 F3).
     results: dict[str, tuple[bool, int, str]] = {}
     failed: list[str] = []
     for it in items:
-        verify = str(it.get("verify", "")).strip()
-        iid = str(it.get("id", "?"))
-        if not verify:
-            failed.append(iid)
-            continue
+        verify = it["verify"].strip()
+        iid = it["id"]
         rc, _ = _run_verify(verify, plan_dir)  # 락 밖 실행
         now_pass = rc == 0
         results[iid] = (now_pass, rc, verify)
         if not now_pass:
             failed.append(iid)
-    if results:
-        with _lock(path):
-            cur = _read(path)  # 최신 재읽기 → id로 병합(전체 덮어쓰기 금지)
-            changed = False
-            for it in cur:
-                r = results.get(str(it.get("id")))
-                if r is None:
-                    continue
-                now_pass, rc, verify = r
-                if it.get("passes") != now_pass:
-                    it["passes"] = now_pass
-                    it["evidence"] = f"reverify exit {rc}: {verify}"
-                    changed = True
-            if changed:
-                _write(path, cur)
+    with _lock(path):
+        cur = _load_strict(path, "verify")  # 최신 재읽기 → id로 병합(전체 덮어쓰기 금지)
+        if isinstance(cur, int):
+            return cur
+        changed = False
+        for it in cur:
+            r = results.get(it["id"])
+            if r is None:
+                continue
+            now_pass, rc, verify = r
+            if it["passes"] != now_pass:
+                it["passes"] = now_pass
+                it["evidence"] = f"reverify exit {rc}: {verify}"
+                changed = True
+        if changed:
+            _write(path, cur)
     if failed:
         print(f"[checklist] reverify 실패/미완: {', '.join(failed)}", file=sys.stderr)
         return 1

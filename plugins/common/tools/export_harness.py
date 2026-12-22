@@ -522,15 +522,10 @@ def _agent_count(plugin_root: Path) -> str:
 # 진입점 파일의 보수적 크기 상한. **이 값의 SSOT 는 여기다** — `verify-done.sh §15` 가
 # 이 상수를 읽어 쓴다(복제하면 반드시 드리프트한다).
 #
-# 근거: Codex 의 `project_doc_max_bytes`(기본 32 KiB)는 전역 `~/.codex/AGENTS.md` →
-# git-root → cwd 의 진입점을 **병합한 총량**에 걸리고, 넘으면 **조용히 잘린다**(경고
-# 없음). 잘리면 규범이 도착하지 않는데 아무도 모른다 — 이 킷이 존재하는 이유인
-# "약속 ≠ 실물" 결함이 정확히 그 형태다. 그래서 32 KiB 전부가 아니라 75% 를 이 파일
-# 몫으로 두고 나머지는 사용자의 전역 파일 몫으로 남긴다.
-#
-# 다른 하네스의 상한은 **측정하지 않았다.** 그래도 같은 값으로 경고한다 — 큰 진입점은
-# 어디서든 위험하고, 모르는 것을 "안전하다"로 취급하는 것이 더 나쁘다.
-ENTRYPOINT_SOFT_CAP = 24576
+# Antigravity 규칙 문서(https://antigravity.google/docs/rules/)와 agy changelog 1.5.8:
+# include 확장 후 파일당 24,000B. 여기서는 내보낸 파일 자체의 UTF-8 크기를 잰다.
+# 이 값은 Codex의 병합 총량 기본값(32 KiB)에도 전역·상위 지침을 위한 여유를 남긴다.
+ENTRYPOINT_SOFT_CAP = 24_000
 
 
 def _warn_if_oversized(target: Path, text: str) -> None:
@@ -552,8 +547,8 @@ def _warn_if_oversized(target: Path, text: str) -> None:
         return
     print(
         f"[export-harness] ! {target} 가 {size:,}B 다 (권장 상한 {ENTRYPOINT_SOFT_CAP:,}B).\n"
-        "  Codex 는 진입점들을 **병합한 총량**이 32 KiB 를 넘으면 경고 없이 잘라낸다 —\n"
-        "  잘리면 규범이 도착하지 않는데 성공으로 보인다. 마커 블록 밖의 내용을 줄이거나,\n"
+        "  Antigravity는 include 확장 후 파일별 한도를 넘는 꼬리를 잘라내므로 끝에 붙인 규범이 잘릴 수 있다.\n"
+        "  Codex는 여러 진입점을 합쳐 기본 32 KiB까지 읽는다. 마커 블록 밖의 내용을 줄이거나,\n"
         "  덜 중요한 규범을 참조로 내려라. (기록 자체는 정상 완료했다)",
         file=sys.stderr,
     )

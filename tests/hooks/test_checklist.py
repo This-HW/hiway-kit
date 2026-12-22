@@ -2,8 +2,14 @@
 
 import importlib.util
 import json
+import os
+import stat
+import subprocess
+import sys
 from pathlib import Path
 from types import ModuleType
+
+import pytest
 
 TOOLS_DIR = Path(__file__).resolve().parents[2] / "plugins" / "common" / "tools"
 
@@ -228,3 +234,207 @@ def test_cli_pass_alias_still_works(tmp_path):
 def test_cli_complete_without_id_is_usage_error(tmp_path, capsys):
     assert _mod.main(["complete", str(tmp_path)]) == 2
     assert "checklist.py complete" in capsys.readouterr().err
+
+
+# ── 릴리스 감사 C2-3/C2-5/C2-9 (2026-12-14) ─────────────────────────
+# status 만 경로 봉쇄를 거치지 않아 레포 밖을 가리키는 심링크로 완료 게이트(verify-done §8)가
+# green 이 됐다. verify 는 손상 파일·[] 를 «부재»(3)로 돌려줬다. 락 디렉토리는 검증 없이 재사용됐다.
+_ALL_PASS = json.dumps([dict(_item("a"), passes=True)])
+
+
+def _cli(*args, cwd):
+    return subprocess.run([sys.executable, str(TOOLS_DIR / "checklist.py"), *args],
+                          capture_output=True, text=True, cwd=cwd, timeout=60, check=False)
+
+
+def _repo_with_plan(tmp_path):
+    repo = tmp_path / "repo"
+    plan = repo / "docs" / "plans" / "p"
+    plan.mkdir(parents=True)
+    (repo / ".git").mkdir()  # 봉쇄 판정은 `.git` 이 있는 조상을 레포 루트로 본다
+    return repo, plan
+
+
+def test_status_refuses_a_checklist_symlinked_outside_the_repo(tmp_path):
+    repo, plan = _repo_with_plan(tmp_path)
+    outside = tmp_path / "outside.json"
+    outside.write_text(_ALL_PASS)
+    (plan / "checklist.json").symlink_to(outside)
+    assert _mod.cmd_status(plan) == 1
+    run = _cli("status", str(plan), cwd=repo)
+    assert run.returncode == 1, run.stderr
+    assert "심링크" in run.stderr
+
+
+def test_status_refuses_a_checklist_symlinked_inside_the_repo(tmp_path):
+    """링크가 레포 안을 가리켜도 거부한다 — show/verify/_write 와 같은 판정."""
+    _, plan = _repo_with_plan(tmp_path)
+    (plan / "real.json").write_text(_ALL_PASS)
+    (plan / "checklist.json").symlink_to("real.json")
+    assert _mod.cmd_status(plan) == 1
+
+
+def test_status_does_not_skip_a_dangling_checklist_symlink(tmp_path):
+    _, plan = _repo_with_plan(tmp_path)
+    (plan / "checklist.json").symlink_to(tmp_path / "missing.json")
+    assert _mod.cmd_status(plan) == 1  # «부재»(3)가 아니다 — 무언가 놓여 있다
+
+
+def test_status_refuses_a_plan_directory_resolving_outside_the_repo(tmp_path):
+    repo, _ = _repo_with_plan(tmp_path)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "checklist.json").write_text(_ALL_PASS)
+    (repo / "docs" / "plans" / "q").symlink_to(outside)
+    assert _mod.cmd_status(repo / "docs" / "plans" / "q") == 1
+
+
+def test_status_still_passes_a_plain_contained_checklist(tmp_path):
+    """양성 대조."""
+    repo, plan = _repo_with_plan(tmp_path)
+    (plan / "checklist.json").write_text(_ALL_PASS)
+    assert _mod.cmd_status(plan) == 0
+    assert _cli("status", str(plan), cwd=repo).returncode == 0
+
+
+def test_verify_reports_a_corrupt_checklist_as_failure_not_absence(tmp_path):
+    for body in ("{broken", "[]", '{"id": "a"}'):
+        (tmp_path / "checklist.json").write_text(body)
+        assert _mod.cmd_verify(tmp_path) == 1, body
+        assert _mod.cmd_status(tmp_path) == 1, body  # 두 명령이 같은 판정을 낸다
+
+
+@pytest.mark.parametrize("cmd", ["status", "verify"])
+@pytest.mark.parametrize(
+    "invalid_item, field",
+    [
+        pytest.param("item", "JSON 객체", id="non-object"),
+        pytest.param(_item("bad"), "passes", id="missing-passes"),
+        pytest.param(dict(_item("bad"), passes="false"), "passes", id="string-passes"),
+        pytest.param(dict(_item("bad"), passes=1), "passes", id="number-passes"),
+        pytest.param(dict(_item(1), passes=True), "id", id="number-id"),
+        pytest.param(
+            dict(_item("bad"), description=[], passes=True),
+            "description",
+            id="array-description",
+        ),
+        pytest.param(
+            dict(_item("bad"), acceptance=None, passes=True),
+            "acceptance",
+            id="null-acceptance",
+        ),
+        pytest.param(
+            {"id": "bad", "description": "d", "verify": "true", "passes": True},
+            "acceptance",
+            id="missing-acceptance",
+        ),
+        pytest.param(dict(_item("bad", True), passes=True), "verify", id="boolean-verify"),
+        pytest.param(dict(_item("bad", " "), passes=True), "verify", id="blank-verify"),
+        pytest.param(
+            dict(_item("bad"), evidence=None, passes=True),
+            "evidence",
+            id="null-evidence",
+        ),
+    ],
+)
+def test_checklist_commands_reject_a_corrupt_item(tmp_path, cmd, invalid_item, field):
+    repo, plan = _repo_with_plan(tmp_path)
+    path = plan / "checklist.json"
+    body = json.dumps([dict(_item("valid", ": > verify-ran"), passes=True), invalid_item])
+    path.write_text(body)
+
+    run = _cli(cmd, str(plan), cwd=repo)
+
+    assert run.returncode == 1, run.stderr
+    assert "손상" in run.stderr and "2" in run.stderr and field in run.stderr
+    assert path.read_text() == body
+    assert not (repo / "verify-ran").exists()
+
+
+def test_verify_rejects_a_checklist_corrupted_during_verification(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "checklist.json"
+    path.write_text(_ALL_PASS)
+    damaged = json.dumps([dict(_item("a"), passes="false")])
+
+    def corrupt_checklist(verify, plan_dir):
+        path.write_text(damaged)
+        return 0, ""
+
+    monkeypatch.setattr(_mod, "_run_verify", corrupt_checklist)
+    assert _mod.cmd_verify(tmp_path) == 1
+    assert "손상" in capsys.readouterr().err
+    assert path.read_text() == damaged
+
+
+def test_lock_does_not_reuse_an_unsafe_shared_lock_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr(_mod.tempfile, "gettempdir", lambda: str(tmp_path))
+    shared = tmp_path / f"claude-{os.getuid()}"
+    shared.mkdir()
+    shared.chmod(0o777)  # 남이 먼저 만든 공용 디렉토리를 흉내 — group/other 쓰기 가능
+    try:
+        with _mod._lock(tmp_path / "checklist.json"):
+            pass
+        assert list(shared.iterdir()) == []
+    finally:
+        shared.chmod(0o700)
+
+
+def test_lock_does_not_follow_a_symlinked_lock_directory(tmp_path, monkeypatch):
+    monkeypatch.setattr(_mod.tempfile, "gettempdir", lambda: str(tmp_path))
+    target = tmp_path / "target"
+    target.mkdir(mode=0o700)
+    (tmp_path / f"claude-{os.getuid()}").symlink_to(target)
+    with _mod._lock(tmp_path / "checklist.json"):
+        pass
+    assert list(target.iterdir()) == []
+
+
+def test_lock_still_uses_a_safe_private_lock_directory(tmp_path, monkeypatch):
+    """양성 대조."""
+    monkeypatch.setattr(_mod.tempfile, "gettempdir", lambda: str(tmp_path))
+    with _mod._lock(tmp_path / "checklist.json"):
+        pass
+    d = tmp_path / f"claude-{os.getuid()}"
+    assert stat.S_IMODE(d.stat().st_mode) & 0o077 == 0
+    assert [p.name.startswith("checklist_") for p in d.iterdir()] == [True]
+
+
+# ── release-1214 FX1: 비정규 checklist.json 을 끝없이 읽지 않는다 (C-2 와 같은 클래스) ──
+def _run_cli(*args, timeout=8):
+    import subprocess
+    import sys
+
+    import pytest
+
+    try:
+        return subprocess.run(
+            [sys.executable, str(TOOLS_DIR / "checklist.py"), *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"checklist.py {args[0]} 가 {timeout}s 안에 끝나지 않았다")
+
+
+def test_status_symlink_to_device_fails_without_reading(tmp_path):
+    """`checklist.json -> /dev/zero` 는 커밋할 수 있다. status 는 그것을 통째로 읽어 멈추지 않고
+    FAIL(1) 이어야 한다 — 스킵(3)이면 완료 게이트가 조용히 통과한다."""
+    import os
+
+    import pytest
+
+    if not os.path.exists("/dev/zero"):
+        pytest.skip("no /dev/zero")
+    (tmp_path / "checklist.json").symlink_to("/dev/zero")
+    r = _run_cli("status", str(tmp_path))
+    assert r.returncode == 1, r.stderr
+
+
+def test_show_fifo_checklist_does_not_block(tmp_path):
+    import os
+
+    os.mkfifo(tmp_path / "checklist.json")
+    r = _run_cli("show", str(tmp_path))
+    assert r.returncode == 2, r

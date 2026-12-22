@@ -64,6 +64,7 @@ except ImportError:
 # ── 프로젝트 루트 결정 ───────────────────────────────────────────
 def _get_project_root() -> Path:
     """git rev-parse로 stable한 프로젝트 루트를 반환. git 없으면 cwd fallback."""
+    global _IN_GIT_WORKTREE  # noqa: PLW0603 — 시작 시 한 번 확정
     try:
         r = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
@@ -73,10 +74,16 @@ def _get_project_root() -> Path:
             check=False,
         )
         if r.returncode == 0 and r.stdout.strip():
+            _IN_GIT_WORKTREE = True
             return Path(r.stdout.strip())
     except Exception:
         pass
     return Path.cwd()
+
+
+#: 시작 시 `git rev-parse --show-toplevel` 이 성공했나. 실패(git 밖·git 없음)면 diff·ls-files 도 전부
+#: 실패해 빈 목록이 된다 — 그 호출을 띄우지 않는다(release-1214 H-hook-cost W2, 매 턴 fork 3회).
+_IN_GIT_WORKTREE = False
 
 
 _EPHEMERAL_STATE: list[tempfile.TemporaryDirectory] = []
@@ -260,6 +267,28 @@ def _get_action_hint(failure_type: str) -> str:
 
 
 # ── 변경 파일 감지 ───────────────────────────────────────────────
+def _git_paths(*args: str) -> list[str]:
+    """git 이 내놓는 경로 목록 — 인용 없이(`core.quotePath=false`), NUL 로 나눠서(`-z`).
+
+    git 기본값(`core.quotePath=true`)은 0x80 이상 바이트가 든 경로를 `"test_\\355\\225..."`
+    처럼 따옴표로 감싸고, 개행이 든 이름도 인용한다. 그 문자열은 `.endswith(".py")` 를 통과하지
+    못해 **한글 이름의 .py 가 검증에서 조용히 빠졌다**(release-1214 C-1). 실패는 빈 목록 —
+    호출부가 fail-open 으로 다룬다.
+    """
+    if not _IN_GIT_WORKTREE:
+        return []
+    r = subprocess.run(
+        ["git", "-c", "core.quotePath=false", *args, "-z"],
+        capture_output=True,
+        timeout=5,
+        cwd=str(PROJECT_ROOT),
+        check=False,
+    )
+    if r.returncode != 0:
+        return []
+    return [p for p in r.stdout.decode("utf-8", "surrogateescape").split("\0") if p]
+
+
 def get_modified_py_files() -> list[str]:
     """
     수정/추가된 Python 파일 목록을 반환.
@@ -275,29 +304,12 @@ def get_modified_py_files() -> list[str]:
     """
     try:
         files: set[str] = set()
-        git_opts = {
-            "capture_output": True,
-            "text": True,
-            "timeout": 5,
-            "cwd": str(PROJECT_ROOT),
-        }
-
-        r1 = subprocess.run(
-            ["git", "diff", "--name-only", "HEAD"], **git_opts, check=False
-        )
-        files.update(f for f in r1.stdout.splitlines() if f.endswith(".py"))
-
-        r2 = subprocess.run(
-            ["git", "diff", "--cached", "--name-only"], **git_opts, check=False
-        )
-        files.update(f for f in r2.stdout.splitlines() if f.endswith(".py"))
-
-        r3 = subprocess.run(
-            ["git", "ls-files", "--others", "--exclude-standard"],
-            **git_opts,
-            check=False,
-        )
-        files.update(f for f in r3.stdout.splitlines() if f.endswith(".py"))
+        for args in (
+            ("diff", "--name-only", "HEAD"),
+            ("diff", "--cached", "--name-only"),
+            ("ls-files", "--others", "--exclude-standard"),
+        ):
+            files.update(f for f in _git_paths(*args) if f.endswith(".py"))
 
         return [f for f in files if not _is_eval_fixture(f)]
     except Exception:
@@ -351,7 +363,9 @@ def _scan_transcript(data: dict) -> _SessionEdits | None:
     main() 은 git 이 수정된 .py 를 보고한 뒤에만 이 함수를 부른다.
     """
     tp = data.get("transcript_path")
-    if not tp:
+    if not isinstance(tp, str) or not tp:
+        # 문자열이 아닌 값(list·dict)은 `Path()` 에서 TypeError 로 최상위 «unexpected error» 에 떨어졌다
+        # (release-1214 A5) — 없는 것과 같게 본다(폴백: 전체 dirty .py 검증).
         return None
     path = Path(tp).expanduser()
     if not path.exists():
@@ -464,15 +478,11 @@ def _untracked_py_files() -> set[str]:
     병렬 세션이 만든 untracked .py를 포함할 수 있으나, 그건 미검증(위험)이 아니라
     오검증(안전) 방향이다."""
     try:
-        r = subprocess.run(
-            ["git", "ls-files", "--others", "--exclude-standard"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            cwd=str(PROJECT_ROOT),
-            check=False,
-        )
-        return {_real(f) for f in r.stdout.splitlines() if f.endswith(".py")}
+        return {
+            _real(f)
+            for f in _git_paths("ls-files", "--others", "--exclude-standard")
+            if f.endswith(".py")
+        }
     except Exception:
         return set()
 
@@ -486,7 +496,9 @@ def _resolve_paths(target_files: list[str]) -> list[str]:
     for f in target_files:
         p = Path(f)
         abs_p = p if p.is_absolute() else PROJECT_ROOT / p
-        if abs_p.exists():
+        # 정규 파일만(심링크는 따라간 뒤) — FIFO·`/dev/zero` 를 ruff·pytest 에 넘기면 멈추거나
+        # 끝없이 읽는다. 장치 파일은 `st_size` 가 0 이라 1 MB 상한도 통과한다.
+        if abs_p.is_file():
             resolved.append(str(abs_p))
     return resolved
 
@@ -590,6 +602,22 @@ def _is_test_file(path: str) -> bool:
     return name.startswith("test_") or name.endswith("_test.py")
 
 
+def _pytest_missing(result) -> bool:
+    """`python -m pytest` 가 pytest 를 못 찾았나 — 구조로 판정한다.
+
+    미설치면 rc 1, stdout 은 비고, stderr 는 `<python>: No module named pytest` 한 줄이다.
+    예전 판정은 출력 어디에든 그 글자가 있으면 미설치로 봐서, **그 문자열을 출력하는 실패한
+    테스트가 통과로 바뀌었다**(release-1214 C-4). pytest 가 돌면 결과는 stdout 에 나온다.
+    """
+    lines = [ln for ln in (result.stderr or "").splitlines() if ln.strip()]
+    return (
+        result.returncode == 1
+        and not (result.stdout or "").strip()
+        and len(lines) == 1
+        and lines[0].rstrip().endswith(": No module named pytest")
+    )
+
+
 def check_tests(modified_files: list[str]) -> tuple[bool, str]:
     """이 세션이 편집한 테스트 파일만 검증한다(check_lint와 동일한 스코프 철학).
 
@@ -631,7 +659,7 @@ def check_tests(modified_files: list[str]) -> tuple[bool, str]:
         )
         combined = result.stdout + result.stderr
         # pytest 미설치 → 검증 불가. 차단이 아니라 스킵(통과)으로 처리(#332).
-        if "No module named pytest" in combined:
+        if _pytest_missing(result):
             print("[WARN] pytest not installed — test check skipped", file=sys.stderr)
             return True, ""
         # exit 5 = no tests collected — 통과로 처리
@@ -684,7 +712,11 @@ def _worktree_state_hash() -> str:
             if not abs_p.is_absolute():
                 abs_p = PROJECT_ROOT / rel
             try:
-                content_sha = hashlib.sha256(abs_p.read_bytes()).hexdigest()
+                # 비정규 파일(`x.py -> /dev/zero`, FIFO)은 읽지 않는다 — 끝없이 읽거나 멈춘다.
+                if abs_p.is_file():
+                    content_sha = hashlib.sha256(abs_p.read_bytes()).hexdigest()
+                else:
+                    content_sha = "NOT-REGULAR" if abs_p.exists() else "MISSING"
             except Exception:
                 content_sha = "MISSING"
             parts.append(f"{rel}\0{content_sha}")

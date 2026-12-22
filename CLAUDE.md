@@ -58,14 +58,16 @@ plugins/
 
 ## Key Skills
 
-| Skill                    | Command                     | Description                                     |
-| ------------------------ | --------------------------- | ----------------------------------------------- |
+For Claude Code name collisions, use `/hiway-kit:<name>`.
+
+| Skill | Claude Code command | Description |
+| --- | --- | --- |
 | plan-task                | `/plan-task`                | Structured task planning                        |
 | auto-dev                 | `/auto-dev`                 | Automated development pipeline                  |
 | web-research             | `/web-research`             | Multi-source research (MCP if installed, else built-in) |
-| review                   | `/review`                   | Code review: ruff + review-code + security-scan |
+| review | `/hiway-kit:review` | Code review: ruff + review-code + security-scan |
 | multi-perspective-review | `/multi-perspective-review` | 3-Round Deliberation with 10 perspectives       |
-| debug                    | `/debug`                    | 4-Phase debug pipeline                          |
+| debug | `/hiway-kit:debug` | 4-Phase debug pipeline |
 | code-intel               | `/code-intel`               | AST search/preview and LSP queries in trusted workspaces; servers may execute project code |
 | session-history          | `/session-history`          | Bounded search of explicitly selected local session logs |
 | test                     | `/test`                     | Run tests and auto-fix failures                 |
@@ -161,9 +163,11 @@ fix could not be verified in the same session. Two consequences:
 - **Never conclude "the definition change worked" from in-session behavior.** Verify by
   reading the file, or by a machine check (`verify-done.sh` § checks against the working
   tree; `§12`, the check this incident motivated, is retired — see Delegation Signal above).
-- To actually exercise a definition change, bump the version and reinstall
-  (`/plugin marketplace update` → `/plugin install`), or point a scratch install at the
-  working tree.
+- To actually exercise a definition change, bump the version, push, and reinstall
+  (`/plugin marketplace update` → `/plugin install`), or start a session with
+  `claude --plugin-dir <worktree>/plugins/common`. Adding the working tree as a local
+  marketplace does **not** load it: the marketplace entry's plugin source is `git-subdir` on
+  GitHub, so it installs main (measured on Claude Code 2.1.346).
 
 Hooks and `scripts/` are different — hooks run from `${CLAUDE_PLUGIN_ROOT}` (also the
 cache), but `scripts/`, `evals/` and `tests/` (hook tests live in `tests/hooks/` since v5.0.0 — they are not shipped) are repo-local and take effect immediately.
@@ -263,7 +267,7 @@ Located in `plugins/common/hooks/` (except `session-check.py`, which lives in
   Untrusted strings it injects (plan titles·status·directory names, LESSONS) lose hidden Unicode
   (zero-width·bidi·tag — `tools/hidden_chars.py`) and are marked `[hidden-chars-removed:N]`
 - `protect-sensitive.py` — `PreToolUse` on Edit/Write/MultiEdit/NotebookEdit/Read/Grep:
-  blocks access to **sensitive file paths** (`.env`, keys, `.pem`) by path (Grep also: credential-store
+  blocks access to **sensitive file paths** (the `.env*` family incl. `.envrc`, keys, `.pem`) by path (Grep also: credential-store
   dirs or home, and globs that can select a protected file or cannot be parsed — see its docstring). env
   templates (`.env.example`/`.sample`/`.template`/`.dist`) are exempt; writes to
   them get a best-effort high-confidence secret-format content scan. It
@@ -273,7 +277,7 @@ Located in `plugins/common/hooks/` (except `session-check.py`, which lives in
   string (list·dict), or unparseable input for a watched tool, is **blocked** (fail-closed) — only
   the hook's own errors fail open. Out of reach (undetectable here): access via `Bash`, hardlink
   renaming (`ln .env x`), contents of files outside the protected names, other Grep directories,
-  data-file globs (`*.json`), Glob.
+  data-file globs (`*.json`), Glob, a project's `.yarnrc.yml` (only `~/.yarnrc.yml` is blocked).
   Codex does not register this hook (`hooks-codex.json`).
 - `auto-format.py` — auto-formats code after edits (`PostToolUse`), each tool only with the project's
   consent (`docs/conventions/consumer-footprint.md`): ruff for Python (≤2 runs, project ruff config);

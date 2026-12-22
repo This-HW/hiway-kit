@@ -981,3 +981,110 @@ def test_render_plugin_paths_refuses_escape(tmp_path):
     outside.write_text("x")
     text = "`rules/../../outside.md`"
     assert _mod._render_plugin_paths(text, tmp_path) == text
+
+
+# ---------------------------------------------------------------------------
+# release-1214 FX1 (C-2): 비정규·거대 plan.md / checklist.json 이 주입 전체를 죽이지 않는다
+# ---------------------------------------------------------------------------
+
+
+def _run_hook_subprocess(project, timeout=8):
+    """실제 프로세스로 돌린다 — 수정 전에는 무한히 읽으므로 in-process 로 돌리면 테스트가 같이 멈춘다."""
+    import subprocess
+
+    env = {
+        "HOME": str(project),
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "CLAUDE_PROJECT_DIR": str(project),
+        "CLAUDE_PLUGIN_ROOT": str(HOOKS_DIR.parent),
+    }
+    try:
+        return subprocess.run(
+            [sys.executable, str(HOOKS_DIR / "session-start.py")],
+            input="{}",
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=env,
+            cwd=str(project),
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"session-start 가 {timeout}s 안에 끝나지 않았다 — 규칙 주입이 통째로 빠진다")
+
+
+class TestPlanReadBounds:
+    @pytest.mark.parametrize("target", ["/dev/zero", "/dev/urandom"])
+    def test_plan_symlink_to_device_keeps_rules(self, tmp_path, target):
+        if not os.path.exists(target):
+            pytest.skip(f"no {target}")
+        _write_plan(tmp_path, "2026-09-28-ok", title="정상")
+        d = tmp_path / "docs" / "plans" / "2026-09-29-evil"
+        d.mkdir(parents=True)
+        (d / "plan.md").symlink_to(target)
+        r = _run_hook_subprocess(tmp_path)
+        assert r.returncode == 0, r.stderr
+        ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "=== RULES ===" in ctx
+        assert '[2026-09-28-ok] "정상" — planning' in ctx
+        assert "2026-09-29-evil" not in ctx
+
+    def test_checklist_symlink_to_device_keeps_rules(self, tmp_path):
+        if not os.path.exists("/dev/zero"):
+            pytest.skip("no /dev/zero")
+        d = _write_plan(tmp_path, "2026-09-28-ok", title="정상")
+        (d / "checklist.json").symlink_to("/dev/zero")
+        r = _run_hook_subprocess(tmp_path)
+        assert r.returncode == 0, r.stderr
+        ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        assert "=== RULES ===" in ctx
+        assert '"정상" — planning' in ctx
+
+    def test_plan_fifo_does_not_block(self, tmp_path):
+        _write_plan(tmp_path, "2026-09-28-ok", title="정상")
+        d = tmp_path / "docs" / "plans" / "2026-09-29-fifo"
+        d.mkdir(parents=True)
+        os.mkfifo(d / "plan.md")
+        r = _run_hook_subprocess(tmp_path)
+        assert r.returncode == 0, r.stderr
+        assert "=== RULES ===" in json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+
+    def test_huge_plan_reads_only_head(self, tmp_path):
+        """frontmatter 는 맨 앞에 있다 — 거대한 plan.md 도 앞부분만 읽고 활성 계획을 싣는다."""
+        body = "x" * (_mod._PLAN_READ_LIMIT * 4)
+        _write_plan(
+            tmp_path,
+            "2026-09-28-big",
+            raw=f'---\ntitle: "큰 계획"\nstatus: planning\n---\n{body}\n',
+        )
+        reads = []
+        real = _mod._read_head
+
+        def _spy(path, limit):
+            data = real(path, limit)
+            reads.append(len(data or ""))
+            return data
+
+        with patch.object(_mod, "_read_head", _spy):
+            out = load_active_plans(tmp_path)
+        assert '"큰 계획" — planning' in out
+        assert max(reads) <= _mod._PLAN_READ_LIMIT
+
+    def test_oversized_checklist_reported_not_parsed(self, tmp_path):
+        d = _write_plan(tmp_path, "2026-09-28-c", title="C")
+        items = [{"id": str(i), "passes": True} for i in range(1)]
+        pad = " " * (_mod._CHECKLIST_READ_LIMIT + 1)
+        (d / "checklist.json").write_text(json.dumps(items) + pad, encoding="utf-8")
+        assert "checklist 손상" in load_active_plans(tmp_path)
+
+    def test_plan_scan_budget_caps_reads(self, tmp_path):
+        """디렉토리 수에 비례해 끝없이 읽지 않는다 — 스캔 상한을 넘으면 생략을 알린다."""
+        n = _mod._MAX_PLAN_DIRS_SCANNED + 5
+        plans = tmp_path / "docs" / "plans"
+        for i in range(n):
+            _write_plan(tmp_path, f"2026-{i:05d}-p", title=f"p{i}", status="done")
+        _write_plan(tmp_path, "9999-99-99-new", title="최신")
+        out = load_active_plans(tmp_path)
+        assert '"최신" — planning' in out
+        assert f"스캔 상한 {_mod._MAX_PLAN_DIRS_SCANNED}개" in out
+        assert len(list(plans.iterdir())) == n + 1

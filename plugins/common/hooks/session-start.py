@@ -9,9 +9,11 @@ SessionStart hook: rules 주입 + 활성 계획(docs/plans/*/plan.md) 상태를 
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -96,6 +98,44 @@ def _frontmatter_scalar(raw: str) -> str:
     return re.split(r"\s#", v, maxsplit=1)[0].strip().strip('"').strip("'")
 
 
+#: plan.md·규범에서 읽는 앞부분 상한. frontmatter 는 맨 앞에 있다 — 이보다 뒤에서 닫히면 손상으로 본다.
+_PLAN_READ_LIMIT = 64 * 1024
+#: checklist.json 은 통째로 파싱해야 한다 — 이보다 크면 읽지 않고 손상으로 표기한다.
+_CHECKLIST_READ_LIMIT = 1024 * 1024
+
+
+def _read_head(path: Path, limit: int) -> str | None:
+    """정규 파일의 앞 `limit` 바이트를 UTF-8 로. 정규 파일이 아니거나 읽을 수 없으면 None.
+
+    레포에 커밋된 `plan.md` 는 `/dev/zero` 를 가리키는 심링크일 수 있다(git 은 심링크를 담는다).
+    `read_text()` 는 그것을 끝없이 읽어 메모리를 수 GB 쓰다 타임아웃으로 죽고, 그러면 RULES 주입
+    전체가 빠진다(release-1214 C-2). FIFO 는 `open()` 에서 멈춘다 — `O_NONBLOCK` 으로 열고
+    `fstat` 으로 정규 파일인지 확인한 뒤에만 읽는다. 잘린 끝의 반쪽 멀티바이트 문자는 버린다.
+    """
+    try:
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    except (OSError, ValueError):
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        chunks: list[bytes] = []
+        remaining = limit
+        while remaining > 0:
+            chunk = os.read(fd, min(remaining, 65536))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        raw = b"".join(chunks)
+        truncated = remaining <= 0
+        return codecs.getincrementaldecoder("utf-8")().decode(raw, final=not truncated)
+    except (OSError, UnicodeDecodeError):
+        return None
+    finally:
+        os.close(fd)
+
+
 def parse_frontmatter(filepath: Path) -> dict:
     """YAML frontmatter 파싱 (외부 의존성 없음).
 
@@ -105,10 +145,10 @@ def parse_frontmatter(filepath: Path) -> dict:
     닫는 `---` 가 없으면 손상으로 보고 빈 dict — 본문 줄을 키로 오인하지 않는다.
     """
     fm: dict = {}
-    try:
-        lines = filepath.read_text(encoding="utf-8").splitlines()
-    except Exception:
+    head = _read_head(filepath, _PLAN_READ_LIMIT)
+    if head is None:
         return fm
+    lines = head.splitlines()
     if not lines or lines[0].strip() != "---":
         return fm
     for line in lines[1:]:
@@ -125,6 +165,8 @@ _PLANS_DIR = ("docs", "plans")
 _PLAN_FILE = "plan.md"
 _PLAN_DONE_STATUS = "done"
 _MAX_ACTIVE_PLANS = 10
+#: 한 세션 시작에 여는 계획 디렉토리 수 상한(최신부터) — 파일당 상한과 함께 읽기 예산을 이룬다.
+_MAX_PLAN_DIRS_SCANNED = 200
 
 #: 구버전(<4.0) Work 시스템 흔적. 읽지 않고 안내 한 줄만 낸다.
 #: 4.x → 5.x 업그레이드 경로다 — **6.0.0 에서 제거한다**(2026-09-28 결정).
@@ -187,9 +229,12 @@ def _checklist_progress(plan_dir: Path) -> str | None:
     path = plan_dir / "checklist.json"
     if not path.is_file():
         return None
+    raw = _read_head(path, _CHECKLIST_READ_LIMIT + 1)
+    if raw is None or len(raw.encode("utf-8")) > _CHECKLIST_READ_LIMIT:
+        return "checklist 손상"
     try:
-        items = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        items = json.loads(raw)
+    except (ValueError, RecursionError):
         return "checklist 손상"
     if not isinstance(items, list) or not items:
         return "checklist 손상"
@@ -226,6 +271,9 @@ def load_active_plans(project_root: Path) -> str:
         )
     except OSError:
         return ""
+    # 읽기 예산 — 디렉토리 수에 비례해 끝없이 읽지 않는다(최신부터 상한까지만 연다).
+    unscanned = max(0, len(plan_dirs) - _MAX_PLAN_DIRS_SCANNED)
+    plan_dirs = plan_dirs[:_MAX_PLAN_DIRS_SCANNED]
     summaries = [s for s in (summarize_plan(d) for d in plan_dirs) if s]
     if not summaries:
         return ""
@@ -238,6 +286,10 @@ def load_active_plans(project_root: Path) -> str:
     ]
     if overflow > 0:
         lines.append(f"(+ {overflow}개 활성 계획 생략 — 상한 {_MAX_ACTIVE_PLANS}개)")
+    if unscanned:
+        lines.append(
+            f"(더 오래된 계획 디렉토리 {unscanned}개는 읽지 않음 — 스캔 상한 {_MAX_PLAN_DIRS_SCANNED}개)"
+        )
     lines += [
         "재개 시 plan.md 원문과 checklist 를 다시 읽는다 (규칙: task-resume)",
         "=== END ACTIVE PLANS ===",

@@ -41,7 +41,7 @@ def _section_8() -> str:
     return m.group(0)
 
 
-def _plan(root: Path, name: str, status: str | None, passes: list[bool]) -> None:
+def _plan(root: Path, name: str, status: str | None, passes: list[bool | str]) -> None:
     d = root / "docs" / "plans" / name
     d.mkdir(parents=True)
     if status is not None:
@@ -109,6 +109,16 @@ def test_active_plan_all_pass_is_green(tmp_path):
     _plan(tmp_path, "2026-09-28-a", "planning", [True, True])
     out = _run(tmp_path)
     assert out == ["GREEN checklist 전항목 pass: 2026-09-28-a"], out
+
+
+def test_active_plan_with_string_pass_is_red(tmp_path):
+    _plan(tmp_path, "2026-09-28-a", "planning", [True, "false"])
+    out = _run(tmp_path)
+    assert any(
+        line.startswith("RED checklist 미완/손상: 2026-09-28-a")
+        and "손상" in line.partition("[checklist]")[2]
+        for line in out
+    ), out
 
 
 @pytest.mark.parametrize("status", [None, "broken"])

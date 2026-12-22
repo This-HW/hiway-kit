@@ -16,44 +16,54 @@ esac
 # 설정(~/ruff.toml 등)을 집지 않는다.
 _REPO_ROOT="$(git rev-parse --show-toplevel)"
 _has_ruff_config() {
-    local dir
-    dir="$(dirname "$1")"
+    local dir="$1"
     while :; do
+        case "$dir" in */*) dir="${dir%/*}" ;; *) dir=. ;; esac
         if [ -f "$_REPO_ROOT/$dir/ruff.toml" ] || [ -f "$_REPO_ROOT/$dir/.ruff.toml" ]; then return 0; fi
         if [ -f "$_REPO_ROOT/$dir/pyproject.toml" ] && grep -Eq '^[[:space:]]*\[tool\.ruff(\.[^]]*)?\][[:space:]]*(#.*)?$' "$_REPO_ROOT/$dir/pyproject.toml"; then
             return 0
         fi
-        case "$dir" in .|/|"") return 1 ;; esac
-        dir="$(dirname "$dir")"
+        [ "$dir" != . ] || return 1
     done
 }
 
+# Git 경로는 개행과 역슬래시를 포함할 수 있다. 스테이징 목록을 NUL 구분 그대로 재사용한다.
+_WORK="$(mktemp -d)"
+trap 'rm -rf -- "$_WORK"' EXIT
+if ! git diff --cached --name-only --diff-filter=ACMR -z > "$_WORK/staged" 2>/dev/null; then
+    echo "❌ 스테이징된 파일 목록을 읽을 수 없습니다" >&2
+    exit 1
+fi
+
 # Python 파일 ruff check
 if command -v ruff &>/dev/null; then
-    # macOS/Linux 호환: tr로 NUL→줄바꿈 변환 후 grep, 재NUL화
-    STAGED_PY=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM | grep '\.py$' || true)
-    if [ -n "$STAGED_PY" ]; then
-        while IFS= read -r f; do
+    while IFS= read -r -d '' f; do
+        case "$f" in
+        *.py)
             _has_ruff_config "$f" || continue
             # 일부만 스테이징한 파일은 고치지도 다시 스테이징하지도 않는다 — `git add` 가
             # 사용자가 일부러 빼 둔 수정까지 커밋에 넣는다.
-            if ! git diff --quiet -- "$f"; then
-                echo "⚠ $f: 스테이징하지 않은 변경이 있어 ruff --fix 를 건너뜀"
-                continue
-            fi
-            before="$(md5 -q "$f" 2>/dev/null || md5sum "$f" 2>/dev/null | cut -d' ' -f1)"
+            diff_rc=0
+            git --literal-pathspecs diff --quiet -- "$f" || diff_rc=$?
+            case "$diff_rc" in
+                0) ;;
+                1) printf '⚠ %q: 스테이징하지 않은 변경이 있어 ruff --fix 를 건너뜀\n' "$f"; continue ;;
+                *) printf '❌ %q: 작업 트리와 인덱스를 비교할 수 없습니다\n' "$f" >&2; exit 1 ;;
+            esac
+            before="$(md5 -q "./$f" 2>/dev/null || md5sum < "./$f" | cut -d' ' -f1)"
             # --force-exclude 필수: 파일 경로를 **명시**하면 ruff는 프로젝트 설정의
             # exclude/extend-exclude를 무시한다. 그 결과 훅이 제외 대상(이 레포에선
             # evals/scenarios의 *의도적 결함 픽스처*)까지 린트하고, --fix가 붙어 있어
             # 그 결함을 자동 수정한 뒤 재스테이징할 수 있다 — eval 자산이 조용히 망가진다.
             # ruff.toml은 룰셋뿐 아니라 **범위**의 단일 소스이며(CLAUDE.md), 훅도 그 계약을 지킨다.
-            ruff check --force-exclude --fix "$f" 2>/dev/null || true
-            after="$(md5 -q "$f" 2>/dev/null || md5sum "$f" 2>/dev/null | cut -d' ' -f1)"
+            ruff check --force-exclude --fix "./$f" 2>/dev/null || true
+            after="$(md5 -q "./$f" 2>/dev/null || md5sum < "./$f" | cut -d' ' -f1)"
             if [ "$before" != "$after" ]; then
-                git add "$f"
+                git --literal-pathspecs add -- "$f"
             fi
-        done <<< "$STAGED_PY"
-    fi
+            ;;
+        esac
+    done < "$_WORK/staged"
 fi
 
 # JSON 파일 유효성 검증
@@ -98,53 +108,71 @@ if not comments:
 json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
 PYEOF
 }
-STAGED_JSON=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM | grep '\.json$' || true)
-if [ -n "$STAGED_JSON" ]; then
-    while IFS= read -r f; do
-        case "/$f" in
-            */tsconfig.json|*/tsconfig.*.json|*/tsconfig-*.json|*/jsconfig.json|*/jsconfig.*.json \
-            | */.vscode/*.json|*/devcontainer.json|*/.devcontainer.json|*/.devcontainer/*.json) continue ;;
-        esac
-        if ! python3 -m json.tool "$f" > /dev/null 2>&1; then
-            if _jsonc_ok "$f"; then
-                echo "  · $f: 주석 있는 JSONC 로 보고 통과(엄격한 JSON 은 아님)"
-                continue
+# 커밋되는 것은 인덱스의 blob 이다 — 작업 트리 파일을 읽으면 스테이징 뒤 고친(또는 망친) 사본을
+# 판정한다. 그래서 `git show :<path>` 를 임시 파일에 받아 그것을 검사한다.
+# R 포함: 이름 바꾸기(git mv + 수정)가 목록에서 빠지면 모든 검사를 건너뛴다(감사 C2-2).
+_BLOB="$_WORK/blob"
+_AGENTS="$_WORK/agents"
+_AGENT_PATH='^plugins/[^/]+/agents/[^/]+\.md$'
+_NAMES_STAGED=false
+: > "$_AGENTS"
+while IFS= read -r -d '' f; do
+    case "$f" in
+        .private-names) _NAMES_STAGED=true ;;
+        *.md)
+            if [[ "$f" =~ $_AGENT_PATH ]]; then
+                printf '%s\0' "$f" >> "$_AGENTS"
             fi
-            echo "❌ Invalid JSON: $f"
-            exit 1
-        fi
-    done <<< "$STAGED_JSON"
-fi
+            ;;
+        *.json)
+            case "/$f" in
+                */tsconfig.json|*/tsconfig.*.json|*/tsconfig-*.json|*/jsconfig.json|*/jsconfig.*.json \
+                | */.vscode/*.json|*/devcontainer.json|*/.devcontainer.json|*/.devcontainer/*.json) continue ;;
+            esac
+            if ! git show ":$f" > "$_BLOB" 2>/dev/null; then
+                printf '❌ %q: 스테이징된 파일을 읽을 수 없습니다\n' "$f" >&2
+                exit 1
+            fi
+            if ! python3 -m json.tool "$_BLOB" > /dev/null 2>&1; then
+                if _jsonc_ok "$_BLOB"; then
+                    printf '  · %q: 주석 있는 JSONC 로 보고 통과(엄격한 JSON 은 아님)\n' "$f"
+                    continue
+                fi
+                printf '❌ Invalid JSON: %q\n' "$f"
+                exit 1
+            fi
+            ;;
+    esac
+done < "$_WORK/staged"
 
 # 에이전트(plugins/*/agents/*.md) frontmatter 필수값 검증 — 비-에이전트 .md 는 대상이 아니다.
 # 판정 정본은 scripts/check_agent_frontmatter.py(CI·verify-done §2). 이 훅은 scripts/ 가 없는
 # 레포에도 설치되므로 인라인으로 둔다.
-STAGED_MD=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM | grep -E '^plugins/[^/]+/agents/[^/]+\.md$' || true)
-if [ -n "$STAGED_MD" ]; then
-    python3 - <<'PYEOF'
-import sys, re, pathlib, subprocess
+if [ -s "$_AGENTS" ]; then
+    python3 - "$_AGENTS" <<'PYEOF'
+import os, re, subprocess, sys
 
-result = subprocess.run(
-    ["git", "-c", "core.quotePath=false", "diff", "--cached", "--name-only", "--diff-filter=ACM"],
-    capture_output=True, text=True
-)
-files = [f for f in result.stdout.splitlines() if re.match(r"^plugins/[^/]+/agents/[^/]+\.md$", f)]
+with open(sys.argv[1], "rb") as paths:
+    files = paths.read().split(b"\0")[:-1]
 
 errors = []
-for fpath in files:
-    p = pathlib.Path(fpath)
-    if not p.exists():
+for entry in files:
+    fpath = os.fsdecode(entry)
+    # 인덱스의 blob 을 읽는다 — 커밋되는 것은 작업 트리가 아니라 그것이다.
+    blob = subprocess.run(["git", "show", f":{fpath}"], capture_output=True)
+    if blob.returncode != 0:
+        errors.append(f"{fpath!r}: 스테이징된 파일을 읽을 수 없습니다")
         continue
-    content = p.read_text(encoding="utf-8")
+    content = blob.stdout.decode("utf-8", errors="replace")
     m = re.match(r"^---\n(.*?)\n---", content, re.DOTALL)
     if not m:
-        errors.append(f"{fpath}: frontmatter 없음 또는 닫히지 않음")
+        errors.append(f"{fpath!r}: frontmatter 없음 또는 닫히지 않음")
         continue
     fm = m.group(1)
     if "name:" not in fm:
-        errors.append(f"{fpath}: frontmatter에 'name:' 필드 없음")
+        errors.append(f"{fpath!r}: frontmatter에 'name:' 필드 없음")
     if "description:" not in fm:
-        errors.append(f"{fpath}: frontmatter에 'description:' 필드 없음")
+        errors.append(f"{fpath!r}: frontmatter에 'description:' 필드 없음")
 
 if errors:
     for e in errors:
@@ -165,42 +193,53 @@ fi
 # 않기 위해, 통과 사실을 아래에서 명시적으로 알린다.
 # 실측 근거: 2026-09-08, 설계 문서 3곳에 비공개 프로젝트 이름이 들어갔는데 gitleaks 의
 # 접미사 패턴 룰이 하나도 잡지 못했다(정밀도 4%, 재현율 0%).
-NAMES_FILE="$(git rev-parse --show-toplevel)/.private-names"
+NAMES_FILE="$_REPO_ROOT/.private-names"
 if [ -f "$NAMES_FILE" ]; then
-  STAGED="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM)"
   # 목록 파일 자체가 스테이징된 경우를 먼저 잡는다 — 이름이 그 안에 있는 것은 정상이므로
   # 아래 루프에 맡기면 "b.md 가 아니라 .private-names 가 걸렸다"는 혼란스러운 메시지가 난다.
-  if printf '%s\n' "$STAGED" | grep -qx '\.private-names'; then
+  if $_NAMES_STAGED; then
     printf '\033[31m✗ .private-names 자체가 스테이징됐습니다 — 이 파일은 커밋하면 안 됩니다.\033[0m\n'
     echo "  .gitignore 에 '.private-names' 를 넣고 'git restore --staged .private-names' 하세요."
     exit 1
   fi
-  if [ -n "$STAGED" ]; then
-    HITS=""
+  if [ -s "$_WORK/staged" ]; then
+    HITS=false
     while IFS= read -r name; do
       case "$name" in ''|'#'*) continue ;; esac
-      # -F 고정 문자열, -I 바이너리 제외. 스테이징된 파일만 본다.
+      # -F 고정 문자열, -I 바이너리 제외. 스테이징된 파일만, **인덱스의 내용**으로 본다
+      # (`git grep --cached`). 작업 트리를 grep 하면 이름을 스테이징한 뒤 작업 트리에서만
+      # 지운 커밋이 통과한다(감사 C2-1). --literal-pathspecs: 경로의 `*`·`:` 를 패턴으로 읽지 않는다.
       #
-      # `|| true` 가 필수다. 이 스크립트는 `set -e` 아래에서 돌고, **명령치환 대입의
-      # 종료코드는 그 명령의 종료코드**다 — `grep -l` 은 매치가 없으면 1 을 내므로,
-      # 위반이 하나도 없는 정상 커밋에서 훅이 그 줄에서 죽는다(실측으로 걸렸다).
-      # "매치 없음" 은 정상 결과이지 실패가 아니다.
-      found="$(printf '%s\n' "$STAGED" | tr '\n' '\0' \
-        | xargs -0 grep -lFI -- "$name" 2>/dev/null || true)"
-      # `[ ... ] && ...` 대신 `if` 를 쓰는 것도 같은 이유다 — 복합문이 비-0 이면 죽는다.
-      if [ -n "$found" ]; then
+      # grep 은 매치가 없으면 1 을 반환한다. 일부 객체 읽기 오류도 1 이나 0 으로 끝날 수
+      # 있으므로, xargs 가 전달한 종료 코드와 grep 의 stderr 를 모두 확인한다.
+      if ! xargs -0 sh -c '
+        status=0
+        git --literal-pathspecs grep --cached -lzFI -e "$@" || status=$?
+        [ "$status" -le 1 ]
+      ' sh "$name" -- < "$_WORK/staged" > "$_WORK/matches" 2> "$_WORK/grep-errors" ||
+        [ -s "$_WORK/grep-errors" ]; then
+        echo "❌ .private-names 검사 중 인덱스를 읽을 수 없습니다" >&2
+        exit 1
+      fi
+      if [ -s "$_WORK/matches" ]; then
         # **이름 자체는 찍지 않는다.** 이 훅의 출력은 터미널에만 남지 않는다 —
         # 에이전트 트랜스크립트·CI 로그·이슈 첨부로 옮겨 다니고, 그 순간 "목록을
         # 커밋하지 않는다"는 이 설계의 전제가 무너진다(실측: 되돌려-FAIL 검증 중
         # 훅 출력이 그대로 대화 로그에 실렸다). 소유자는 자기 목록을 이미 알고
         # 있으므로 첫 글자와 길이면 어느 항목인지 식별에 충분하다.
         masked="$(printf '%s' "$name" | cut -c1)…(${#name}자)"
-        HITS="$HITS\n  $masked → $(printf '%s' "$found" | tr '\n' ' ')"
+        if ! $HITS; then
+          printf '\033[31m✗ 비공개 이름이 스테이징된 파일에 있습니다:\033[0m\n'
+          HITS=true
+        fi
+        printf '  %s →' "$masked"
+        while IFS= read -r -d '' f; do
+          printf ' %q' "${f//"$name"/<private-name>}"
+        done < "$_WORK/matches"
+        printf '\n'
       fi
     done < "$NAMES_FILE"
-    if [ -n "$HITS" ]; then
-      printf '\033[31m✗ 비공개 이름이 스테이징된 파일에 있습니다:\033[0m'
-      printf '%b\n' "$HITS"
+    if $HITS; then
       echo "  .private-names 목록의 항목입니다(이름은 일부러 가렸습니다 — 이 출력은"
       echo "  로그·트랜스크립트로 옮겨 다닙니다). 자리표시자로 바꾸고 다시 커밋하세요."
       exit 1

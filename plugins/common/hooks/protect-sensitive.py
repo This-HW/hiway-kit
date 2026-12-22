@@ -21,12 +21,16 @@ Grep(5.9.0, 보안 리뷰 M-2)은 파일 판정을 먼저 하고, 그다음 Grep
   의도대로 막히는 흔한 형태: 디렉토리 범위 glob(`src/**`·`tests/*` — `path` 로 옮기면 된다)과 대표
   이름에 겹치는 glob(`server.*`·`cert*`·`*.h*`·`.*rc` — 확장자까지 적으면 된다: `*.{h,hpp}`).
 
-차단되는 파일:
-- .env* (환경 변수)
-- **/secrets/** (시크릿 디렉토리)
-- **/*credential*, **/*secret* — 데이터·설정 파일만. 소스·문서(.py·.sql·.md 등)는 통과
-- ~/.ssh/** (SSH 키)
-- ~/.aws/** (AWS 인증)
+차단되는 파일 (전체 목록은 PROTECTED_PATTERNS·SOURCE_EXEMPT_PATTERNS·NAME_KEYWORD_PATTERNS):
+- .env* (환경 변수) — `.env`·`.env.local`·`.env-local`·`.env_prod`·`.envrc`, 그리고 `*.env`.
+  템플릿(`.env.example`·`.sample`·`.template`·`.dist`)은 통과. 이름 중간의 `.env.`(`app.env.local`)는
+  데이터 파일만 막고 소스·문서(`app.env.ts`)는 통과
+- **/secrets/**, **/credentials/** (이름 그대로인 보관소 디렉토리) 와 낱말이 키워드·수식어뿐인
+  디렉토리(`prod-secrets/`) — 그 밖의 디렉토리 이름(`credential-helper/`)은 보지 않는다
+- 파일 이름의 credential·secret — 데이터·설정 파일만. 소스·문서(.py·.sql·.md 등)는 통과
+- id_rsa·id_ed25519·id_ecdsa·known_hosts — 소스·문서 이름(`test_known_hosts.py`)은 통과
+- ~/.ssh/** (SSH 키), ~/.aws/** (AWS 인증)
+- .npmrc·.yarnrc·.pypirc·.netrc, 그리고 홈의 `~/.yarnrc.yml`(Yarn 2+ 토큰 자리)
 
 끄기: HIWAY_KIT_DISABLE_HOOKS 에 protect-sensitive(또는 all) — 프로젝트 .claude/settings.json 의 env.
 
@@ -72,6 +76,9 @@ env 템플릿 쓰기 콘텐츠 스캔 (형식-확정 패턴만):
   - **데이터 파일로 좁히는 glob.** `*.json`·`*.yaml`·`cr*`·`t*` 도 무시된 `credentials.json`·
     `token.json` 을 고를 수 있지만 막지 않는다 — 막으면 그 형식의 검색이 전부 막힌다. `GLOB_PROBES` 는
     대표 이름이라 거기 없는 보호 이름을 고르는 glob 은 놓친다. `type` 필드(언어 필터)도 보지 않는다.
+  - **프로젝트의 `.yarnrc.yml`.** Yarn 2+ 프로젝트가 커밋하는 설정이라 막지 않는다(막으면 정상 설정
+    편집이 전부 막힌다). 토큰을 그 파일에 직접 적었다면(`yarn config set npmAuthToken …`) 보호 밖이다 —
+    `yarn npm login` 이 쓰는 홈의 `~/.yarnrc.yml` 만 막는다.
   - **Glob.** 파일 **이름**만 돌려주고 내용을 읽지 않으므로 감시 대상이 아니다(민감 파일의 존재는 드러난다).
   - **Codex 등 다른 하네스.** `hooks-codex.json` 은 이 훅을 등록하지 않는다(PreToolUse 없음).
 """
@@ -112,15 +119,16 @@ ENV_TEMPLATE_RE = re.compile(
 # 보호할 패턴 (정규식)
 PROTECTED_PATTERNS = [
     # 환경 변수
-    r"\.env($|\.)",  # .env, .env.local, .env.production 등
+    # .env · .env.local · .env.production · .env-local · .env_prod · .envrc(direnv) — 이름이 `.env` 로
+    # 시작하는 dotfile 가족 전부(감사 C2-4: 예전 `\.env($|\.)` 는 `-`·`_`·`rc` 변형을 통과시켰다).
+    # 템플릿(.env.example 등)은 check_protected 첫머리의 ENV_TEMPLATE_RE 가 먼저 뺀다.
+    r"(^|/)\.env([._-][^/]*|rc)?$",
+    r"\.env$",  # prod.env · deploy/app.env
     # 시크릿/인증 디렉토리
     r"/secrets/",  # secrets 디렉토리
     # SSH
     r"\.ssh/",  # SSH 키 디렉토리
-    r"id_rsa",  # SSH 개인키
-    r"id_ed25519",  # SSH 개인키
-    r"id_ecdsa",  # SSH 개인키
-    r"known_hosts",  # SSH known hosts
+    # id_rsa·id_ed25519·id_ecdsa·known_hosts 는 SOURCE_EXEMPT_PATTERNS 로 옮겼다(감사 C2-6).
     # 클라우드 설정
     r"\.aws/",  # AWS 설정
     r"\.gcp/",  # GCP 설정
@@ -129,7 +137,7 @@ PROTECTED_PATTERNS = [
     r"\.docker/config\.json",  # Docker credentials
     # 패키지 관리자 토큰
     r"\.npmrc$",  # npm 토큰
-    r"\.yarnrc$",  # yarn 설정
+    r"\.yarnrc$",  # yarn 1 설정. Yarn 2+ 의 `.yarnrc.yml` 은 홈의 것만 막는다(_is_home_yarnrc_yml)
     r"\.pypirc$",  # PyPI 토큰
     r"\.netrc$",  # netrc 파일
     # 키 파일
@@ -192,13 +200,51 @@ def _is_secret_store_name(path_lower: str) -> bool:
     )
 
 
+# 키워드는 **파일 이름에만** 건다(감사 C2-6). 경로 전체에 걸면 `credential-helper/go.mod`·
+# `aws-secrets-manager/Makefile` 처럼 디렉토리 이름의 복합어가 그 안의 일반 파일을 전부 막았다.
+# 디렉토리는 이름 그대로인 보관소(STRICT_KEYWORD_PATTERNS)와 낱말이 키워드·수식어뿐인 디렉토리
+# (`prod-secrets/`·`app_credentials/` — _has_secret_store_dir)만 막는다.
 NAME_KEYWORD_PATTERNS = [
-    r"credential",  # credential 포함 파일·디렉토리
-    r"secrets?(?=[._/\d-]|$)",  # 'secret(s)' 토큰: mysecret.txt·api_secret 포함, 'secretary' 제외
+    r"credential[^/]*$",  # credential 포함 파일 이름
+    r"secrets?(?=[._\d-]|$)[^/]*$",  # 'secret(s)' 토큰: mysecret.txt·api_secret 포함, 'secretary' 제외
     # 개인 키 — 한 파일 이름 안에서만. 경로 전체에 걸면 macOS 의 /private/tmp·/private/var
     # 아래 이름에 'key' 가 든 모든 파일(monkey.py·keymap.json)이 막혔다.
     r"(^|/)[^/]*private[^/]*key[^/]*$",
 ]
+
+#: 소스·문서(SOURCE_DOC_EXTENSIONS)에는 걸지 않는 이름 패턴(감사 C2-6) — `tests/test_known_hosts.py`·
+#: `docs/id_rsa_rotation.md`·`src/app.env.ts` 가 막혔다. 데이터·키 파일(`id_rsa_work`·`id_rsa.pub`·
+#: `known_hosts.bak`·`app.env.local`)은 계속 막는다. `.ssh/` 아래는 PROTECTED_PATTERNS 가 전부 막는다.
+SOURCE_EXEMPT_PATTERNS = [
+    r"id_rsa",  # SSH 개인키
+    r"id_ed25519",  # SSH 개인키
+    r"id_ecdsa",  # SSH 개인키
+    r"known_hosts",  # SSH known hosts
+    r"\.env\.[^/]*$",  # 이름 중간의 `.env.`(app.env.local) — `.env` 로 시작하는 이름은 PROTECTED_PATTERNS
+]
+
+
+def _has_secret_store_dir(path_lower: str) -> bool:
+    """디렉토리 조각 중 낱말이 키워드·수식어뿐인 것(`prod-secrets/`)이 있는가 — _is_secret_store_name 기준."""
+    return any(_is_secret_store_name(part) for part in path_lower.split("/")[:-1] if part)
+
+
+def _is_home_yarnrc_yml(file_path: str) -> bool:
+    """`~/.yarnrc.yml` 인가 — `yarn npm login` 이 토큰을 쓰는 자리(Yarn 2+ 는 홈의 rc 를 읽는다).
+
+    프로젝트의 `.yarnrc.yml` 은 막지 않는다: Yarn 2+ 프로젝트가 커밋하는 설정 파일(nodeLinker·yarnPath·
+    plugins)이라 막으면 정상 설정 편집이 전부 막히고 에이전트를 Bash 우회로 민다. 그 파일에 토큰을
+    직접 적은 경우는 이 훅의 보호 밖이다(독스트링 "탐지할 수 없는 것").
+    """
+    if not file_path.lower().rstrip("/").endswith((".yarnrc.yml", ".yarnrc.yaml")):
+        return False
+    try:
+        real = os.path.realpath(os.path.expanduser(file_path))
+        home = os.path.realpath(os.path.expanduser("~"))
+    except (ValueError, OSError):
+        return False
+    return os.path.dirname(real) == home
+
 
 SOURCE_DOC_EXTENSIONS = frozenset(
     {
@@ -310,7 +356,14 @@ def check_protected(file_path: str) -> tuple[bool, str]:
     if ENV_TEMPLATE_RE.search(path_lower):
         return False, ""
 
+    if _is_home_yarnrc_yml(file_path):
+        return True, BLOCK_MESSAGES["package"]
+
     patterns = list(PROTECTED_PATTERNS) + STRICT_KEYWORD_PATTERNS
+    if not _is_source_or_doc(path_lower):
+        patterns += SOURCE_EXEMPT_PATTERNS
+        if _has_secret_store_dir(path_lower):
+            return True, BLOCK_MESSAGES["credential" if "credential" in path_lower else "secrets"]
     if not _is_source_or_doc(path_lower) or _is_secret_store_name(path_lower):
         patterns += NAME_KEYWORD_PATTERNS
     for pattern in patterns:
@@ -362,7 +415,7 @@ GREP_FIELDS = ("path", "glob")
 #: 이름(credentials.json·secrets.yaml·token.txt)은 넣지 않는다 — `*.json` 같은 정상 검색이 전부
 #: 막힌다(독스트링 "탐지할 수 없는 것").
 GLOB_PROBES = (
-    ".env", ".env.local", ".env.production",
+    ".env", ".env.local", ".env.production", ".envrc",
     ".npmrc", ".yarnrc", ".pypirc", ".netrc", ".htpasswd",
     "id_rsa", "id_ed25519", "id_ecdsa",
     "server.pem", "server.key", "cert.p12", "cert.pfx",

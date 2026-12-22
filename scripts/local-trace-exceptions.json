@@ -1,3 +1,46 @@
 {
-  "exceptions": []
+  "exceptions": [
+    {
+      "path": "docs/specs/2026-04-21-superpowers-upgrade-design.md",
+      "line": 48,
+      "sha256": "db91129f2f97d7642a65dd0a5a76bc2134f27c1f005a1927058e1631acbf4400",
+      "reason": "Historical (status: historical) plan quoting the plugin.json author field verbatim; same public contact the manifest publishes"
+    },
+    {
+      "path": "docs/specs/2026-04-21-superpowers-upgrade-plan.md",
+      "line": 79,
+      "sha256": "db91129f2f97d7642a65dd0a5a76bc2134f27c1f005a1927058e1631acbf4400",
+      "reason": "Historical (status: historical) plan quoting the plugin.json author field verbatim; same public contact the manifest publishes"
+    },
+    {
+      "path": "docs/specs/2026-04-21-superpowers-upgrade-plan.md",
+      "line": 106,
+      "sha256": "db91129f2f97d7642a65dd0a5a76bc2134f27c1f005a1927058e1631acbf4400",
+      "reason": "Historical (status: historical) plan quoting the plugin.json author field verbatim; same public contact the manifest publishes"
+    },
+    {
+      "path": "docs/specs/2026-04-21-superpowers-upgrade-plan.md",
+      "line": 131,
+      "sha256": "db91129f2f97d7642a65dd0a5a76bc2134f27c1f005a1927058e1631acbf4400",
+      "reason": "Historical (status: historical) plan quoting the plugin.json author field verbatim; same public contact the manifest publishes"
+    },
+    {
+      "path": "docs/specs/2026-04-21-superpowers-upgrade-plan.md",
+      "line": 156,
+      "sha256": "db91129f2f97d7642a65dd0a5a76bc2134f27c1f005a1927058e1631acbf4400",
+      "reason": "Historical (status: historical) plan quoting the plugin.json author field verbatim; same public contact the manifest publishes"
+    },
+    {
+      "path": "docs/specs/2026-04-21-superpowers-upgrade-plan.md",
+      "line": 181,
+      "sha256": "db91129f2f97d7642a65dd0a5a76bc2134f27c1f005a1927058e1631acbf4400",
+      "reason": "Historical (status: historical) plan quoting the plugin.json author field verbatim; same public contact the manifest publishes"
+    },
+    {
+      "path": "docs/specs/2026-04-21-superpowers-upgrade-plan.md",
+      "line": 206,
+      "sha256": "db91129f2f97d7642a65dd0a5a76bc2134f27c1f005a1927058e1631acbf4400",
+      "reason": "Historical (status: historical) plan quoting the plugin.json author field verbatim; same public contact the manifest publishes"
+    }
+  ]
 }

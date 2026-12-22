@@ -10,7 +10,8 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/setup/session-check.py"
             ],
-            "async": false
+            "async": false,
+            "timeout": 10
           },
           {
             "type": "command",

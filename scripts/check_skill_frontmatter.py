@@ -5,17 +5,14 @@
 
 ## 무엇을 막는가
 
-스킬 frontmatter 의 `effort` 는 스킬을 로드한 **세션 자체의** effort 를 덮어쓴다 —
-에이전트처럼 별도 컨텍스트에서 도는 것이 아니다. 양성 대조 `[confirmed 2026-09-27]`:
-같은 프롬프트·`--effort <a>` 로 비교했다. 스킬이 없는 대조군은 `<a>` 를 유지했다.
-`effort: <b>` 스킬을 로드한 세션에는 직후부터 끝까지 `<b>` 가 적용됐다. W-045 워커
-전원도 `child-session` 을 로드한 직후 effort 가 조용히 바뀌었다.
+Claude Code 공식 스킬 문서(2026-12-14, https://code.claude.com/docs/en/skills#frontmatter-reference)에
+따르면 인라인 스킬의 `effort` 는 **현재 턴의 남은 구간**에 적용되며 세션 effort 를
+덮어쓸 수 있다. `model` 은 사용자가 스킬을 명시적으로 호출한 턴의 모델을 바꿀 수
+있다. Claude 가 인라인 스킬을 호출하면 세션 모델을 유지한다. `context: fork` 에서는
+두 설정이 분리된 서브에이전트에 적용된다.
 
-방향은 양쪽이다 — `medium` 스킬은 세션을 몰래 낮추고, `max` 스킬은 세션 끝까지
-max 로 올려 비용을 쓴다. 어느 쪽이든 **킷이 사용자 설정을 덮어쓰는 것**이고,
-"모델·effort 는 사용자/호스트 설정의 몫"(control-loop)과 정면으로 충돌한다.
-`model` 은 메인 스레드에 적용되지 않는 것이 관측됐지만 `[관측 n=1]`, 적용되는
-호스트가 있으면 같은 결함이므로 함께 금지한다.
+한 턴이라도 킷 스킬이 모델·effort 를 지정하면 사용자/호스트 설정을 덮어쓸 수 있다.
+모델·effort 의 선택은 사용자와 호스트에 맡긴다(control-loop).
 
 **에이전트 frontmatter 는 대상이 아니다** — 에이전트는 별도 컨텍스트에서 돌고,
 그 깊이가 배포되는 계약이다(evals 가 그것을 잰다).
@@ -39,11 +36,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-#: 스킬 frontmatter 에 있으면 안 되는 키. 둘 다 세션 설정을 덮어쓸 수 있다.
+#: 스킬 frontmatter 에 있으면 안 되는 키. 둘 다 턴에 적용되는 설정을 덮어쓸 수 있다.
 FORBIDDEN_KEYS = ("model", "effort")
 
 #: 금지 키를 선언해도 되는 스킬. **비우는 것이 기본이다** — 등재하려면 왜 그 스킬은
-#: 세션 effort·model 을 덮어써도 되는지를 여기 한 줄로 적어라.
+#: 턴의 effort·model 을 덮어써도 되는지를 여기 한 줄로 적어라.
 EXEMPT: dict[str, str] = {}
 
 _KEY_RE = re.compile(rf"^({'|'.join(FORBIDDEN_KEYS)})\s*:", re.MULTILINE)
@@ -99,7 +96,8 @@ def main() -> int:
     if violations:
         print(
             f"[skill-frontmatter] ✗ model/effort 를 선언한 스킬 {len(violations)}건 — "
-            "스킬 frontmatter 의 effort 는 로드한 세션의 effort 를 세션 끝까지 덮어쓴다"
+            "스킬 frontmatter 의 effort 는 현재 턴의 남은 구간에 적용되며, "
+            "model 은 사용자가 호출한 턴의 모델을 바꿀 수 있다"
         )
         for v in violations:
             print(f"    {v}")
