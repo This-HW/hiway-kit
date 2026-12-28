@@ -40,7 +40,7 @@ git clone https://github.com/This-HW/hiway-kit && cd hiway-kit && ./setup.sh
 
 ```
 plugins/
-└── common/      — Core agents (15) + skills (17) + rules (12) + hooks
+└── common/      — Core agents (15) + skills (18) + rules (12) + hooks
 ```
 
 `plugins/common/` contains:
@@ -82,6 +82,7 @@ For Claude Code name collisions, use `/hiway-kit:<name>`.
 | eval-forge               | `/eval-forge`               | **Repo-only** (`.claude/skills/`) — forge an eval scenario from an observed defect — generated + self-validated |
 | skill-forge              | `/skill-forge`              | Distill a solved hard problem into a reusable skill draft (proposal-only)         |
 | cross-engine-review      | `/cross-engine-review`      | Evidence-backed consensus between sessions on **different engines** (Claude ↔ Codex ↔ …) |
+| context-audit | `/context-audit` | Audit the context each harness loads; only propose trims |
 
 ## Agent Architecture
 

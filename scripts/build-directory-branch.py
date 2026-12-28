@@ -163,6 +163,7 @@ DEGRADES_WITHOUT_REMOVED = frozenset(
         "rules/feedback-loop.md",
         "skills/auto-dev/SKILL.md",
         "skills/child-session/SKILL.md",
+        "skills/context-audit/SKILL.md",  # 재고 도구가 없으면 같은 탐색을 손으로 한다고 본문이 말한다
         "skills/control-loop/SKILL.md",
         "skills/debug/SKILL.md",
         "skills/plan-task/references/plan-format.md",

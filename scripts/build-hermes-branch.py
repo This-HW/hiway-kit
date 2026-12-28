@@ -12,7 +12,7 @@ Hermes 는 `plugin.json` 을 **Agent Plugins(AP) v1 `$schema`** 일 때만 받�
 ## 판 변환 (전부 fail-closed — 기대와 다르면 exit 1)
 
 1. **빼기** — `EXCLUDED`: `hooks/`·`setup/`, 사용자 파일을 쓰는 `harness-export`, Hermes 내장 스킬 생성과
-   경합하는 `skill-forge`, 훅만 읽는 `rules/CHECKSUMS.sha256`, Hermes 가 읽지 않는 다른 하네스 파일
+   경합하는 `skill-forge`, 판 실측 뒤에 추가돼 아직 실측하지 않은 `context-audit`, 훅만 읽는 `rules/CHECKSUMS.sha256`, Hermes 가 읽지 않는 다른 하네스 파일
    (`.codex-plugin/`·`.cursor-plugin/`·`skills/*/agents/openai.yaml`), 저자용 행동 평가 `evals/`. 항목마다 원본에서 하나 이상 걸려야 한다
    (아니면 이름이 바뀐 것이다 — 아무것도 빼지 않은 트리를 판이라 부르지 않는다). `tools/` 와 `rules/VERSION`
    (export_harness.py 가 필수로 읽는다)은 **싣는다**.
@@ -127,6 +127,10 @@ EXCLUDED = {
     f"{PLUGIN_ROOT}/setup": "session-check·git 훅 — Claude Code·git 설치 경로 전용",
     f"{PLUGIN_ROOT}/skills/harness-export": "사용자 파일을 쓰는 스킬 — consumer-footprint 규칙 1·4, CLI 로 대신 안내",
     f"{PLUGIN_ROOT}/skills/skill-forge": "Hermes 내장 스킬 생성과 경합(판정 기준 5)",
+    f"{PLUGIN_ROOT}/skills/context-audit": (
+        "Hermes 판 실측(15 skills, 2026-11-24) 뒤에 추가된 스킬 — 판에서 로드를 실측하기 전에는 싣지 않는다"
+        " (EXPECTED_SKILL_COUNT 는 실측 상수)"
+    ),
     f"{PLUGIN_ROOT}/rules/CHECKSUMS.sha256": "훅(session-start)만 읽는다 — tools/ 참조 0건(grep)",
     # rules/VERSION 은 **빼지 않는다**: tools/export_harness.py(`_rules_version`)가 마커 sha 입력으로
     # 필수로 읽는다. "훅만 읽는다"로 오분류해 뺐다가 H1 P4 실측에서 판의 규칙 내보내기가 rc 1 로 죽었다.
@@ -229,7 +233,7 @@ _MISSING_PATH_RE = re.compile(
 _REMOVED_WIDE_RE = re.compile(
     r"(?<![\w.-])(?:hooks|setup|evals)/"
     r"|(?<![\w-])(?:session-start|session-check|stop-validator|protect-sensitive|auto-format|pre-commit"
-    r"|harness-export|skill-forge|child-git-guard|verify-mutate-split|reference-transaction|pre-push)(?![\w-])"
+    r"|harness-export|skill-forge|context-audit|child-git-guard|verify-mutate-split|reference-transaction|pre-push)(?![\w-])"
     r"|CHECKSUMS|훅 ?예시|hooks? examples?"
 )
 #: 수정 에이전트를 부르는 본문(디렉토리 빌더 `_ISOLATED_AGENT_RE` 관례).
@@ -312,7 +316,7 @@ Hermes replaces the files and keeps the plugin enabled (`{H1_REPLACE_MESSAGE}`).
 
 - **No hooks.**
 - **No agent loader** — agents are used only as `delegate_task` context.
-- No `harness-export` and no `skill-forge` skill.
+- No `harness-export`, `skill-forge` or `context-audit` skill.
 - No MCP servers.
 - No behavioral evals (`evals/` is not shipped).
 

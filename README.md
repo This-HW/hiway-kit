@@ -162,7 +162,7 @@ other plugins.
 ## Where it runs
 
 **Claude Code is the full-feature baseline.** The kit's plugin root (`plugins/common/`) also ships
-**native plugin manifests** for Codex, Antigravity and Cursor, generated from the same source of truth as
+**native plugin manifests** for Codex, Antigravity and Cursor (now Grok Build), generated from the same source of truth as
 the Claude Code manifest, and a generated **Hermes Agent edition** on the `hermes` branch (`packaging/targets.json` + `scripts/build-targets.py` — see
 [`packaging/README.md`](packaging/README.md)). What reaches each harness differs by platform
 capability. The cells below cite the measurement they rest on; the dated records live in
@@ -174,10 +174,10 @@ re-measured on 2026-12-14 (`docs/specs/2026-12-14-release-audit/`); untagged cel
 
 | Component | Codex | Antigravity | Hermes Agent |
 | --- | --- | --- | --- |
-| Skills | ✅ `"skills": "./skills/"` — all recognized (measured 2026-10-05); on codex 0.177.4 the model sees 14, the 17 minus the 3 manual-only skills (measured 2026-12-14) | ✅ agy 1.5.30 model prompt showed 14 of 17 installed skills. The three marked `disable-model-invocation: true` were absent (measured 2026-12-14). | ✅ 15 of 17 as `hiway-kit:<skill>` from the `hermes` branch edition — listed and in `<available_skills>` once enabled (measured 2026-11-24); `harness-export`·`skill-forge` are not shipped |
+| Skills | ✅ `"skills": "./skills/"` — all recognized (measured 2026-10-05); on codex 0.177.4 the model sees 14, the 17 minus the 3 manual-only skills (measured 2026-12-14) | ✅ agy 1.5.30 model prompt showed 14 of 17 installed skills. The three marked `disable-model-invocation: true` were absent (measured 2026-12-14). | ✅ 15 of 18 as `hiway-kit:<skill>` from the `hermes` branch edition — listed and in `<available_skills>` once enabled (measured 2026-11-24); `harness-export`·`skill-forge`·`context-audit` are not shipped |
 | Rules | ⚠ no dedicated field → hook injection (marketplace install) or `AGENTS.md` (see [`/harness-export`](plugins/common/skills/harness-export/SKILL.md)); an `AGENTS.override.md` in the same directory shadows it | ❌ agy 1.5.30 skips all 12 plugin rules because they lack `trigger` in frontmatter, as did 1.5.21. The install count of 14 includes `rules/CHECKSUMS.sha256` and `rules/VERSION`. Norms arrive through entrypoint files. [Install and validation](docs/harnesses.md#antigravity) | ⚠ no plugin rules path → `AGENTS.md` from the edition's `tools/export_harness.py` (measured). `.hermes.md`/`AGENTS.override.md` shadow it |
 | Agents | ⚠ no plugin field — files ship as briefs | ❌ The loader skips all 15 plugin agents on agy 1.5.30 and 1.5.21. Validation reports `Invalid model tier` for their Claude model values. [Install and validation](docs/harnesses.md#antigravity) | ❌ agent files ship as briefs a skill can pass to `delegate_task` |
-| Hooks | ⚠ `session-start` and `auto-format` ship and require native trust and an enabled state — see [Trusting and enabling Codex hooks](docs/harnesses.md#trusting-and-enabling-codex-hooks). `protect-sensitive` is not shipped (see *Automatic blocking*) | ❌ not shipped — format unverified | ❌ not shipped (Hermes shell hooks live in the user's `config.yaml` with a different payload) |
+| Hooks | ⚠ `session-start` and `auto-format` ship and require native trust (again after each kit update) and an enabled state — see [Trusting and enabling Codex hooks](docs/harnesses.md#trusting-and-enabling-codex-hooks). `protect-sensitive` is not shipped (see *Automatic blocking*) | ❌ not shipped — format unverified | ❌ not shipped (Hermes shell hooks live in the user's `config.yaml` with a different payload) |
 | MCP servers | ❌ not bundled (kit doesn't ship MCP servers) | ❌ not bundled | ❌ not bundled |
 
 **Parity contract**: rules and skills (norms and procedures) work on every harness — but how the
@@ -208,7 +208,7 @@ currently drive only Claude Code — the harness call sits behind one seam (`eva
 
 | Plugin            | Agents | Skills | Description                               |
 | ----------------- | ------ | ------ | ----------------------------------------- |
-| `hiway-kit` | 15     | 17     | Core: planning, development, review, code intelligence, history |
+| `hiway-kit` | 15     | 18     | Core: planning, development, review, code intelligence, history |
 
 v5.0.0 cut the kit roughly in half, down to what earns its place: components with a native
 equivalent, that no skill ever invoked, or that only worked inside this repository were removed —
@@ -239,6 +239,7 @@ For Claude Code name collisions, use `/hiway-kit:<name>`. [Claude Code skill nam
 | `skill-forge`              | `/skill-forge`              | Distill a solved hard problem into a reusable skill draft                  |
 | `code-intel`               | `/code-intel`               | AST search/preview and LSP queries in trusted workspaces; servers may execute project code |
 | `session-history`          | `/session-history`          | Bounded search of explicitly selected Codex/Claude session logs |
+| `context-audit`            | `/context-audit`            | Inventory what context each harness actually loads; propose condition-based trims (proposal-only) |
 | `using-hiway-kit`          | (injected at session start) | Workflow chain and plan file rules                                         |
 
 ### Planning Agents (Opus)

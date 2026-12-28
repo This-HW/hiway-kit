@@ -53,7 +53,7 @@ Hermes replaces the files and keeps the plugin enabled (`Replacement installed; 
 
 - **No hooks.**
 - **No agent loader** — agents are used only as `delegate_task` context.
-- No `harness-export` and no `skill-forge` skill.
+- No `harness-export`, `skill-forge` or `context-audit` skill.
 - No MCP servers.
 - No behavioral evals (`evals/` is not shipped).
 

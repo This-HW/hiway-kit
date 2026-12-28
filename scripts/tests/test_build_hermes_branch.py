@@ -46,7 +46,7 @@ def _commit_all(repo: Path, message: str) -> str:
     return _git(repo, "rev-parse", "HEAD")
 
 
-#: 판에 남는 스킬 15종(실레포와 같은 이름) + 빼는 2종.
+#: 판에 남는 스킬 15종(실레포와 같은 이름) + 빼는 3종.
 KEPT_SKILLS = (
     "agent-creator",
     "auto-dev",
@@ -143,6 +143,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         f"{P}/rules/chain.md": "---\ntier: reference\n---\nSee `hooks/session-start.py`.\n",
         f"{P}/skills/harness-export/SKILL.md": _skill("harness-export"),
         f"{P}/skills/skill-forge/SKILL.md": _skill("skill-forge"),
+        f"{P}/skills/context-audit/SKILL.md": _skill("context-audit"),
         f"{P}/.codex-plugin/plugin.json": json.dumps({"hooks": "./hooks/hooks-codex.json"}),
         f"{P}/.cursor-plugin/plugin.json": json.dumps({"name": "hiway-kit"}),
         f"{P}/skills/review/agents/openai.yaml": "interface:\n  short_description: x\n",
@@ -229,6 +230,7 @@ def test_check_builds_the_hermes_edition(
         "evals/debug/case.yaml",
         "skills/harness-export/SKILL.md",
         "skills/skill-forge/SKILL.md",
+        "skills/context-audit/SKILL.md",
         ".codex-plugin/plugin.json",
         ".cursor-plugin/plugin.json",
         "skills/review/agents/openai.yaml",
@@ -373,6 +375,7 @@ def test_readme_is_the_hermes_edition_readme(repo: Path) -> None:
         "setup",
         "skills/harness-export",
         "skills/skill-forge",
+        "skills/context-audit",
         "rules/CHECKSUMS.sha256",
         ".codex-plugin",
         ".cursor-plugin",

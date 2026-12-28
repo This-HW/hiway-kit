@@ -6,6 +6,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [5.11.0] — 2026-12-28
+
+A new `/context-audit` skill reviews the instruction files, rules and skills in your project against each coding agent’s documented loading rules, and `code-intel` on macOS reports the real reason when a query fails.
+
+**Action required**
+
+If you had approved the kit’s hooks in Codex 0.164.0 or later and want to keep using them, approve them again after this update. The update changes the plugin files your approval covers, so Codex shows “Hooks need review” and does not run the hooks until you do. The same applied to 5.10.0 and will apply to later kit updates. [Trusting and enabling Codex hooks](docs/harnesses.md#trusting-and-enabling-codex-hooks)
+
+### Added
+
+- `/context-audit` lists the instruction files, rules, skills and settings in your project and when Claude Code, Codex, Antigravity, Cursor and Hermes load them, according to each one’s documentation. It points out files that are likely to be ignored, shadowed, cut off or loaded twice, and proposes trims. It changes nothing unless you ask, and does not print settings values. In Claude Code it runs only when you call it. The inventory tool needs macOS or Linux. On other systems the skill does the same steps by hand. The Hermes edition does not include it.
+
+### Fixed
+
+- On macOS, `code-intel` could report “Operation not permitted” instead of the real reason when a search exceeded its output limit. A C/C++ language server that had already exited could cause the same error while closing. If cleanup also fails, the first error is kept, unless the tool could not confirm that the process group stopped.
+
+### Changed
+
+- The harness guide explains when Codex asks you to approve hooks again, and notes that Cursor is now called Grok Build.
+- Five contributor tests that could fail on a busy machine or on Python 3.15 no longer depend on elapsed time or on the interpreter’s recursion limit.
+
+### Availability
+
+- Anthropic’s directory served 5.5.1 on December 28. A reduced edition of this release goes to the directory for review, and the directory switches to it only if it is accepted. Use the direct marketplace to get 5.11.0 now.
+
 ## [5.10.0] — 2026-12-22
 
 Codex and Hermes users can opt in to per-task model routing, and Claude Code users on the direct marketplace get hook and checklist fixes plus broader sensitive-file protection.

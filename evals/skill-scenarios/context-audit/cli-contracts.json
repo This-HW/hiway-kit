@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "skill": "context-audit",
+  "cases": [
+    {
+      "id": "dropped-and-shadowed",
+      "polarity": "positive",
+      "testNode": "tests/hooks/test_context_inventory.py::test_inventory_flags_dropped_shadowed_and_ignored_files",
+      "expectation": "rc=0; synthetic tree reports Claude AGENTS.md shadowing, Cursor .md ignored, missing frontmatter, duplicate content, Hermes first-match shadowing and truncation risk, with no absolute path",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "codex-chain-limit",
+      "polarity": "positive",
+      "testNode": "tests/hooks/test_context_inventory.py::test_codex_chain_sums_to_cwd_and_antigravity_file_limit",
+      "expectation": "rc=0; Codex chain from root to --cwd picks override per directory and flags the 32 KiB sum; Antigravity 24,000-byte file limit flagged",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "redaction-containment",
+      "polarity": "negative",
+      "testNode": "tests/hooks/test_context_inventory.py::test_outside_symlink_and_setting_values_are_never_printed",
+      "expectation": "rc=0; outside-root symlink not read, .env never listed, settings expose key and server names only",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "cwd-refusal",
+      "polarity": "negative",
+      "testNode": "tests/hooks/test_context_inventory.py::test_cwd_outside_root_is_refused",
+      "expectation": "rc=2; --cwd outside --root refused with cwd_outside_root",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "empty-project",
+      "polarity": "negative",
+      "testNode": "tests/hooks/test_context_inventory.py::test_project_without_context_files_is_empty_not_error",
+      "expectation": "rc=0; project without context files yields empty files, settings and findings, and still lists not_inspected locations",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "antigravity-trigger",
+      "polarity": "positive",
+      "testNode": "tests/hooks/test_context_inventory.py::test_antigravity_rules_without_valid_trigger_are_flagged",
+      "expectation": "rc=0; .agents/rules files with no frontmatter, camelCase trigger or model_decision without description, and plugin rules/ without trigger are silently_discarded; nested rules without rules.json are silently_ignored; a valid always_on rule is not flagged",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "claude-imports",
+      "polarity": "positive",
+      "testNode": "tests/hooks/test_context_inventory.py::test_claude_imports_are_measured_inside_root_only",
+      "expectation": "rc=0; one-level @import inside root measured, fenced and inline-code imports ignored, outside import counted as unmeasured and never read",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "sensitive-symlink",
+      "polarity": "negative",
+      "testNode": "tests/hooks/test_context_inventory.py::test_symlink_to_sensitive_file_and_symlinked_dirs_are_not_read",
+      "expectation": "rc=0; allowed name symlinked to .env reported as sensitive_target without content; symlinked directory not walked",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "toctou-swap",
+      "polarity": "negative",
+      "testNode": "tests/hooks/test_context_inventory.py::test_intermediate_directory_swapped_to_symlink_is_refused",
+      "expectation": "parent directory swapped for a symlink and '..' components are refused by the fd-walk opener",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "fifo-malformed",
+      "polarity": "negative",
+      "testNode": "tests/hooks/test_context_inventory.py::test_fifo_and_malformed_settings_do_not_hang_or_crash",
+      "expectation": "rc=0; FIFO named AGENTS.md reported not_regular_file without blocking; deeply nested and invalid settings JSON give parse_error",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "registered-rules-folder",
+      "polarity": "negative",
+      "testNode": "tests/hooks/test_context_inventory.py::test_rules_folder_registered_in_manifest_is_not_called_ignored",
+      "expectation": "rc=0; a rules/ subfolder is reported as ignored only while .agents/rules.json is absent",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "linked-worktrees",
+      "polarity": "negative",
+      "testNode": "tests/hooks/test_context_inventory.py::test_linked_worktrees_are_counted_not_inventoried",
+      "expectation": "rc=0; linked git worktrees are counted in scan and never reported as duplicate content; submodules and a root that is itself a worktree are still inventoried",
+      "evidence": "synthetic-cli"
+    },
+    {
+      "id": "scan-limits-disclosed",
+      "polarity": "positive",
+      "testNode": "tests/hooks/test_context_inventory.py::test_scan_says_what_it_did_not_look_at",
+      "expectation": "rc=0; directories beyond the depth limit and catalog files whose names look like credentials are counted, and the names are not printed",
+      "evidence": "synthetic-cli"
+    }
+  ]
+}

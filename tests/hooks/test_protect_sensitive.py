@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 from io import StringIO
@@ -730,16 +731,32 @@ class TestGrep:
         로 읽었다), 중첩·짝 없는 괄호, 거꾸로 된 범위, 갈래 상한 초과(잘라 보면 뒤쪽 갈래가 열린다)."""
         assert _grep(tmp_path, pattern="KEY", path=str(tmp_path), glob=glob) == 2
 
-    def test_grep_glob_judging_time_is_bounded(self, tmp_path):
+    def test_grep_glob_judging_work_is_bounded(self, tmp_path, monkeypatch):
         """상한 안의 glob 으로 판정 시간을 키우지 못한다 — 훅 timeout(10초)은 차단이 아니라서 시간이
         판정을 여는 길이 된다. 수정 전에는 이 입력이 약 3.8초 걸렸다(5.9.0 리뷰: `.*_rsa$` 의 이차
-        백트래킹 × 긴 갈래 256개)."""
-        import time
+        백트래킹 × 긴 갈래 256개). 걸린 초는 기계 부하를 재므로 **일의 양**(판정에 넘긴 글자 수)을 본다."""
+        judged = []
+        real = _mod.check_protected
 
+        def counting(path):
+            judged.append(len(path))
+            return real(path)
+
+        monkeypatch.setattr(_mod, "check_protected", counting)
         glob = "{" + ",".join(["b"] * 255) + "}" + "a" * 3570 + " .env"
-        start = time.monotonic()
         assert _grep(tmp_path, pattern="KEY", path=str(tmp_path), glob=glob) == 2
-        assert time.monotonic() - start < 1.5
+        # 갈래마다 대표 경로는 많아야 둘이다. 수를 상수로 적는다 — 제품 상한을 올리면 여기서 걸린다.
+        assert sum(judged) <= 2 * 65536 + 4096
+
+    @pytest.mark.parametrize("table", [
+        "PROTECTED_PATTERNS", "STRICT_KEYWORD_PATTERNS", "NAME_KEYWORD_PATTERNS", "SOURCE_EXEMPT_PATTERNS",
+    ])
+    def test_path_patterns_have_no_leading_wildcard(self, table):
+        """`re.search` 에 넘기는 패턴 앞의 `.*` 는 뜻은 그대로 두고 긴 입력에서 이차 백트래킹만 낳는다 —
+        위 상한이 재는 글자 수는 이것을 못 본다(5.9.0 리뷰의 다른 절반)."""
+        patterns = getattr(_mod, table)
+        assert patterns
+        assert [p for p in patterns if re.match(r"\^?\(*(\?:)?\.[*+]", p)] == []
 
     def test_grep_glob_check_cannot_skip_the_file_check(self, tmp_path, monkeypatch):
         """파일 판정이 glob 판정보다 **먼저** 돈다 — glob 판정이 예외를 내도 `path=".env"` 는 막힌다.

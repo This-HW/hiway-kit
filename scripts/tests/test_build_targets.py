@@ -2328,7 +2328,7 @@ def test_real_repo_hermes_policy_and_check():
     proc = _real("--check")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     last = proc.stdout.strip().splitlines()[-1]
-    assert "생성물 22개" in last and "edition 1개" in last, last
+    assert "생성물 23개" in last and "edition 1개" in last, last
 
 
 def test_real_repo_only_hermes_is_exit_1():
