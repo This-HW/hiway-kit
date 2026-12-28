@@ -1,6 +1,6 @@
 ---
 status: current
-as_of: 2026-10-05
+as_of: 2026-12-28
 ---
 
 # Codex Public Directory Submission Checklist
@@ -21,7 +21,12 @@ as_of: 2026-10-05
 > listed in the shared ChatGPT/Codex "universal directory" alongside OpenAI-curated
 > plugins.
 
-## Status — 2026-09-30: **5.2.0 submitted, In review**
+## Status — 2026-12-28: **5.11.0 Published**
+
+The skills-only restriction described below no longer applied to this plugin. The 5.11.0 ZIP passed with no findings,
+was approved as soon as it was submitted, and was then published. The sections below are the record of how it got there.
+
+## Record — 2026-09-30: 5.2.0 submitted, In review
 
 On 2026-09-30 the portal's entry point changed from *Create plugin → With MCP / Skills only* to a single
 **Upload plugin** (ZIP) flow, which accepts a skills-only plugin. The section below from 2026-09-28 is kept as
@@ -122,11 +127,11 @@ Expected warnings only: `agents/` and hooks are not part of a skills-only listin
 
 ## Tracking to publication (who owns it, how to resume)
 
-Submission itself is done (5.2.0, 2026-09-30). What remains is human, account-scoped work: after OpenAI
-approves, **Publish** in the portal, confirm the listing by searching the directory, then update the summary
-table in `docs/marketplace-submission.md` and the README install section. Every later release is a new ZIP
+5.11.0 is published ([listing](https://chatgpt.com/plugins/plugins_6abc67995c388191977668e2923ed962)). Submitting and publishing stay human, account-scoped decisions: after
+OpenAI approves a version, **Publish** in the portal, open the listing to confirm the version, then update the
+summary table in `docs/marketplace-submission.md`. Every later release is a new ZIP
 upload (`scripts/build-codex-zip.py --out …`) with a higher `version`. An agent session may *read* portal and
-directory state to report it; it does not submit, upload, or publish.
+directory state to report it; it submits, uploads or publishes only when the account owner has approved that step.
 
 ## What this repo already has ready
 

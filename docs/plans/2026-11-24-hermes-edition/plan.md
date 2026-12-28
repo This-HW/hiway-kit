@@ -60,6 +60,9 @@ size: large
   - `test_real_repo_hermes_policy_and_check` 가 기대하는 `verificationLevel` 을 `researched-only` 에서 `runtime-verified` 로 바꿨다
   - H1 에서 실물 CLI 로 install→list→remove 왕복을 마쳐, 정책의 3단계 정의상 상태가 바뀌었기 때문이다
   - 게이트 약화가 아니라 스펙 변경이다. `enabled:false` 단언은 그대로 둔다
+- **디렉토리판 기대 트리 갱신(2026-12-28)**: v5.11.0 이 «Needs a person’s approval» 로 거부돼 변환 자체를 바꿨다(다른 설치 안내 제거, README·매니페스트 설명 교체).
+  - 실레포 오라클의 원본을 v5.9.1(`ab468bf`)에서 v5.11.0(`cb798e9`)으로 옮겼다. 5.9.1 은 더 이상 심사 중이 아니고, 그 README 는 새 절 규칙과 맞출 이유가 없다
+  - 아래 W-B 의 `364f51e6…` 는 그때 변환의 값이다. 지금 값은 `scripts/tests/test_build_directory_branch.py` 가 소유한다
 - **`rules/VERSION` 오분류(controller 지시서 결함)**: H1 P4 와 W-C 리뷰가 각각 잡았다. 판에 다시 넣었고, 판 도구를 실제로 실행하는 회귀 테스트를 더했다
 - **모호함 탐색** — 네 자리를 다 훑었다:
   - **상태 전이**: `enabled:false→true` 일 때 `--write` 만 enabled 를 요구한다(판정 쟁점 4-4). `hermes` 브랜치가 처음 생길 때는 부모 없이 커밋한다. 디렉토리 빌더 관례를 따른다

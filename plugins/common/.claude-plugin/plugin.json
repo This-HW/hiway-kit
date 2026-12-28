@@ -1,7 +1,7 @@
 {
   "name": "hiway-kit",
   "version": "5.11.0",
-  "description": "Turn any task into production-ready code. Rules and skills work on any coding harness; specialized agents and automatic hook enforcement are a Claude Code deepening feature.",
+  "description": "Turn any task into production-ready code with skills and specialized agents for planning, implementation, review and testing.",
   "author": {
     "name": "This-HW",
     "email": "thisyj.work@gmail.com",
