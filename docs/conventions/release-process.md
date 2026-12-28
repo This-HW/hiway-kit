@@ -23,8 +23,9 @@ push is never fetched, so users never get the fix.
   `scripts/build-directory-branch.py` 로 다시 만든다 — 손으로 만들거나 고치지 않는다. `main` 만 내고 디렉토리는
   그대로 두려면 push **전에** `gh variable set DIRECTORY_HOLD --body <사유>` — 비어 있지 않으면 그 작업은 경고만
   남기고 브랜치를 건드리지 않는다. `gh variable delete DIRECTORY_HOLD` 뒤 다음 `main` push 부터 갱신된다. 디렉토리판에서
-  빼는 경로(`EXCLUDED`)·지우는 키(`STRIP_FRONTMATTER`)는 그 스크립트가 소유한다 — 뺄 경로의 이름을 바꾸거나,
-  `hooks/`·`setup/`·`tools/` 밖에 새 스크립트·허용 형식 밖 파일을 넣거나, 뺀 도구·스킬을 가리키는 새 문서를
+  빼는 경로(`EXCLUDED`·`EXCLUDED_GLOBS`)·지우는 키(`STRIP_FRONTMATTER`)는 그 스크립트가, 바꾸는 문장은
+  `scripts/directory_edits.py` 가 소유한다 — 뺄 경로의 이름이나 바꾸는 문장의 원문을 바꾸거나,
+  `hooks/`·`setup/`·`tools/` 밖에 새 스크립트·허용 형식 밖 파일을 넣거나, 뺀 도구·스킬·규칙을 가리키는 문장을
   넣으면 스크립트가 exit 1 로 멈추고, 그때 같이 고친다(그 세 폴더 안의 새 파일 자체는 통째 제외라 조용히 빠진다)
 - **버전은 `scripts/bump-version.sh <version>` 로 올린다** (수동으로 SSOT를 직접 고치지 마라).
   SSOT 갱신 → 타겟 매니페스트 재생성 → 자기 검증을 한 명령으로 묶어, "SSOT만 올리고 생성물

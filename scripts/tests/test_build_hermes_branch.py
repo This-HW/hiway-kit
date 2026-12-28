@@ -318,17 +318,9 @@ def test_hermes_notes_carry_the_required_content() -> None:
     assert "~/.claude/plugins/cache" in m
     for note in (a, i, m):
         assert note.startswith("> **Hermes 판")
-    # 디렉토리판 문구를 재사용하지 않는다 — 표지(첫 줄 40자)도 서로 달라야 한다
-    markers = {
-        mod._note_marker(n)
-        for n in (a, i, m, dirmod.ISOLATION_NOTE, dirmod.MISSING_PATHS_NOTE)
-    }
-    assert len(markers) == 5
-    assert dirmod.ISOLATION_NOTE not in (a, i, m) and dirmod.MISSING_PATHS_NOTE not in (
-        a,
-        i,
-        m,
-    )
+    # 표지(첫 줄 40자)가 서로 달라야 하고, 디렉토리판 문장을 재사용하지 않는다(판마다 없는 것이 다르다)
+    assert len({mod._note_marker(n) for n in (a, i, m)}) == 3
+    assert dirmod.WORKING_TREE_RULE not in a + i + m
 
 
 def test_readme_is_the_hermes_edition_readme(repo: Path) -> None:
