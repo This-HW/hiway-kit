@@ -1,23 +1,20 @@
-> **디렉토리판 — 훅·도구 없음.** 이 설치에는 킷의 `hooks/`·`setup/`·`tools/` 와 `code-intel`·`session-history`·`harness-export` 스킬이 없다. 아래에서 그 파일을 실행하거나 켜라는 단계, 그 스킬을 쓰라는 단계는 **건너뛰고**(없음으로 처리), 다른 설치나 플러그인 캐시에서 같은 이름의 파일을 찾아 쓰지 않는다 — 버전이 다른 도구다. 그 기능을 요청받으면 이 설치에는 없다고 알린다.
-
 # 계획 파일 규약 — 단일 소스
 
-> `plan-task` 가 만들고 `auto-dev` 가 읽는다. 두 스킬과 session-start 훅이 이 규약 하나를
+> `plan-task` 가 만들고 `auto-dev` 가 읽는다. 두 스킬이 이 규약 하나를
 > 따른다 — 키 이름·절 순서를 다른 곳에서 다시 정의하지 않는다.
 
 ## 위치
 
 ```
 docs/plans/<YYYY-MM-DD>-<slug>/
-├── plan.md          # 필수
-└── checklist.json   # 선택 — 실행 단계에서 tools/checklist.py 가 만든다
+└── plan.md
 ```
 
 - **식별자 = 디렉토리 이름.** 발급기가 없다. 같은 이름이 이미 있으면 `-2`, `-3` 을 붙인다.
 - 만드는 시점: `plan-task` 가 **Medium/Large** 로 판정한 작업. Small 은 파일 없이 대화 안에서 끝낸다.
 - 위치는 기본 제안이다. 사용자·프로젝트 지침이 정한 자리를 먼저 따르고, `docs/plans/` 가 아직 없는
-  프로젝트에는 만들기 전에 묻는다(`plan-task` SKILL Step 2-1). 다른 자리에 둔 계획은 세션 시작의
-  활성 계획 발견(`docs/plans/*/plan.md`)이 보지 못한다.
+  프로젝트에는 만들기 전에 묻는다(`plan-task` SKILL Step 2-1). 다른 자리에 둔 계획은 `auto-dev` 의
+  활성 계획 목록(`docs/plans/*/plan.md`)에 들지 않는다.
 - `docs/plans/` 를 트래킹할지는 프로젝트가 정한다. 킷은 gitignore 하지 않는다 — 병렬 워커가
   계획 원문을 봐야 한다.
 
@@ -39,7 +36,7 @@ size: medium            # small | medium | large
 | `done` | `auto-dev` 가 검증 통과 후 |
 
 **활성 계획** = `docs/plans/*/plan.md` 중 `status` 가 `done` 이 아닌 것.
-`status`·`checklist.json` 쓰기는 **메인 세션만** 한다(`rules/parallel-worktree.md` — 상태는 단일 writer).
+`status` 쓰기는 **메인 세션만** 한다(`rules/parallel-worktree.md` — 상태는 단일 writer).
 
 ## 본문 절 — 이 순서
 

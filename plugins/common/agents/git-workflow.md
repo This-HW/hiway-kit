@@ -77,21 +77,11 @@ git add <resolved-files>
 git commit             # 또는 git rebase --continue
 ```
 
-## 위험한 명령어 (주의)
+## 되돌릴 수 없는 명령
 
-```bash
-# ⚠️ 강제 푸시 - 원격 히스토리 덮어씀
-git push --force
-
-# ✅ 안전한 대안
-git push --force-with-lease
-
-# ⚠️ 하드 리셋 - 변경사항 삭제
-git reset --hard HEAD~1
-
-# ⚠️ 클린 - 추적되지 않는 파일 삭제
-git clean -fd
-```
+강제 푸시(`--force`·`--force-with-lease`), `git reset --hard`, `git clean`, 브랜치·태그 삭제, 이미 공유한
+히스토리의 재작성은 **사용자가 그 작업을 그 대상에 대해 직접 요청했을 때만** 실행한다. 실행 전에 무엇이
+사라지는지(커밋·파일 목록)를 확인해 적는다. 요청이 분명하지 않으면 실행하지 않고 보고로 돌려준다.
 
 ## 프로세스
 

@@ -27,23 +27,25 @@ description: Review current changes or specified files - ruff lint for Python fi
 호출 인자(Claude Code 는 스킬 본문 끝에 `ARGUMENTS:` 줄로 붙인다)에 파일/디렉토리가 있으면 그것이 대상이다. 없으면 git 변경분이 대상이다:
 
 ```bash
-# 비교 기준: 작업 트리(스테이징 포함)에 변경이 있으면 HEAD, 없으면 마지막 커밋(HEAD~1)
-BASE=HEAD
-[ -z "$(git diff HEAD --name-only)" ] && BASE=HEAD~1
-git diff "$BASE" --name-only --diff-filter=d     # 읽을 대상 (삭제된 파일 제외)
-git diff "$BASE" --name-only --diff-filter=D     # 삭제된 파일 — 읽을 수 없으니 diff 로만 본다
+# 비교 기준: 작업 트리에 변경(스테이징·새 파일 포함)이 있으면 HEAD, 없으면 마지막 커밋(HEAD~1)
+TOP=$(git rev-parse --show-toplevel) || exit 1
+BASE=HEAD; [ -z "$(git -C "$TOP" status --porcelain -uall)" ] && BASE=HEAD~1
+git -C "$TOP" diff "$BASE" --name-only --diff-filter=d     # 읽을 대상 (삭제된 파일 제외)
+git -C "$TOP" diff "$BASE" --name-only --diff-filter=D     # 삭제된 파일 — 읽을 수 없으니 diff 로만 본다
+# 새 파일 — 커밋 전에는 diff 에 나오지 않는다. 전문을 읽는다
+if [ "$BASE" = HEAD ]; then git -C "$TOP" -c core.quotePath=false ls-files --others --exclude-standard; fi
 ```
 
 `--diff-filter=d` 는 삭제된 파일을 목록에서 뺀다(없는 파일을 ruff·Read 에 넘기지 않기 위해).
 `2>/dev/null` 로 stderr 를 숨기지 않는다 — git 오류(저장소 아님, `HEAD~1` 없음)가 "대상 없음"으로
-둔갑한다. 두 목록이 모두 비면 **"리뷰 대상 없음"을 출력하고 멈춘다**(통과가 아니다).
+둔갑한다. 새 파일만 있으면 마지막 커밋은 대상이 아니라고 함께 적는다. 목록이 모두 비면 **"리뷰 대상 없음"을 출력하고 멈춘다**(통과가 아니다).
 
 **형식:**
 
 ```
 ## 0단계: 리뷰 대상
-- 기준: [인자 지정 | git diff HEAD | git diff HEAD~1 (작업 트리 변경 없음)]
-- 대상: [N]개 ([.py N개 …])  삭제: [N]개
+- 기준: [인자 지정 | git diff HEAD + 새 파일 | git diff HEAD~1 (작업 트리 변경 없음)]
+- 대상: [N]개 ([.py N개 …])  새 파일: [N]개  삭제: [N]개
 ```
 
 ---
@@ -52,8 +54,7 @@ git diff "$BASE" --name-only --diff-filter=D     # 삭제된 파일 — 읽을 �
 
 **0단계 대상에 `.py` 파일이 있고 프로젝트가 ruff 를 설정했을 때만 그 목록으로 ruff check를 실행합니다.**
 프로젝트 설정(파일에서 레포 루트까지의 `ruff.toml`·`.ruff.toml`·`[tool.ruff]` 있는 `pyproject.toml`)이
-없으면 ruff 는 개인 전역 설정이나 기본 룰로 돌아 그 프로젝트가 따르지 않는 규칙을 결함으로 보고한다 —
-훅(auto-format·stop-validator)과 같은 조건이다.
+없으면 ruff 는 개인 전역 설정이나 기본 룰로 돌아 그 프로젝트가 따르지 않는 규칙을 결함으로 보고한다.
 
 ```bash
 # 0단계 목록의 .py 중 ruff 설정 아래 있는 것만. **한 번의 Bash 호출**로 실행한다 — 변수는 호출 사이에 남지 않는다.
@@ -64,9 +65,10 @@ git diff "$BASE" --name-only --diff-filter=D     # 삭제된 파일 — 읽을 �
 # --force-exclude: 경로를 명시하면 ruff 는 프로젝트의 exclude 를 무시한다.
 # core.quotePath=false: 비-ASCII 파일명이 따옴표·8진수로 오지 않게 한다.
 TOP=$(git rev-parse --show-toplevel) || exit 1
-BASE=HEAD; [ -z "$(git -C "$TOP" diff HEAD --name-only)" ] && BASE=HEAD~1   # 0단계와 같은 기준
-PYS=$(git -C "$TOP" -c core.quotePath=false diff "$BASE" --name-only --diff-filter=d -- '*.py')
-# 인자 모드면 위 두 줄 대신(인자는 지금 위치 기준, 출력은 레포 루트 기준):
+BASE=HEAD; [ -z "$(git -C "$TOP" status --porcelain -uall)" ] && BASE=HEAD~1   # 0단계와 같은 기준
+PYS=$(git -C "$TOP" -c core.quotePath=false diff "$BASE" --name-only --diff-filter=d -- '*.py'
+  if [ "$BASE" = HEAD ]; then git -C "$TOP" -c core.quotePath=false ls-files --others --exclude-standard -- '*.py'; fi)
+# 인자 모드면 위 BASE·PYS 대신(인자는 지금 위치 기준, 출력은 레포 루트 기준):
 # PYS=$(git -c core.quotePath=false ls-files --full-name --cached --others --exclude-standard -- <인자> | grep '\.py$')
 cd "$TOP" || exit 1
 CFG=$(printf '%s\n' "$PYS" | while IFS= read -r f; do
@@ -131,7 +133,7 @@ if [ -n "$PYS" ] && command -v ruff >/dev/null; then PYS="$PYS" sh -c 'ruff chec
   > 기각하고 그 근거를 명시하라.
 - flag 없으면: "복잡도: 통과" 한 줄만.
 - **절대 blocking 아님**: 이 단계는 어떤 경우에도 리뷰를 실패시키지 않는다
-  (프로젝트 lint·stop-validator와 무관 — advisory 전용).
+  (프로젝트 lint와 무관 — advisory 전용).
 - ruff 미설치: "스킵됨 (ruff 미설치)" — fail-open.
 
 **형식:**
@@ -149,7 +151,12 @@ if [ -n "$PYS" ] && command -v ruff >/dev/null; then PYS="$PYS" sh -c 'ruff chec
 0단계에서 확정한 대상의 **내용**을 모은다:
 
 - 호출 인자가 있으면: 해당 파일/디렉토리를 읽는다
-- 호출 인자가 없으면: 0단계의 `BASE` 로 `git diff "$BASE"` 를 뽑는다(삭제된 파일은 이 diff 로만 보인다)
+- 호출 인자가 없으면: 0단계의 `BASE` 로 `git diff "$BASE"` 를 뽑고, 새 파일은 전문을 읽는다(이 diff 에 없다). 삭제된 파일은
+  이 diff 로만 보인다
+- **비밀이 들었을 수 있는 파일은 열지 않는다**: `.env*`(`.env.example` 같은 견본은 제외), 키·인증서(`*.pem`·
+  `*.key`·`id_*`), 자격 증명 파일(`credentials*`·`service-account*.json`·`auth.json`). 새 파일 목록에 있으면 경로만
+  적고 «`.gitignore` 에 없어 커밋하면 올라간다»를 발견으로 보고한다. 추적 중이면 `git diff` 에서도 그 경로를 뺀다
+  (`-- . ':!<경로>'`)
 
 ---
 
@@ -255,17 +262,14 @@ Evaluate: 상위에서 처리됨 — 중복 불필요
 
 ---
 
-## 위임 수단이 없는 하네스 — 강등 경로
+## 서브에이전트를 쓸 수 없을 때
 
-Codex·Hermes에서 킷 에이전트를 위임할 때는 [위임 라우팅](../plan-task/references/task-tools-fallback.md#codex-및-hermes-위임-라우팅)을 따른다.
-
-아래 `subagent_type:` 블록은 운송 수단일 뿐이고, 불변식은 블록의 `prompt:` 계약(검사 항목·출력
-형식·완료 선언)이다. 쓸 수 있는 수단을 호스트에 확인하고 위에서부터 한 칸씩 내려간다:
-**① 네이티브 서브에이전트**(블록 그대로) → **② 호스트의 다른 격리 위임 수단**(에이전트 정의
-본문 `<플러그인 루트>/agents/<이름>.md` 를 **요약 없이** 넘기고 뒤에 `prompt:` 를
-붙인다 — 플러그인 루트 탐색은 `skills/plan-task/references/task-tools-fallback.md` §A. 회신 요약이 아니라 계약
-산출물로 판정한다) → **③ 이 세션에서 같은 계약을 직접 수행.** 수단이 없다고 단계를 건너뛰거나
-하지 않은 위임을 했다고 보고하지 않는다. ③은 격리가 없다 — 직접 수행한 리뷰는 강등된 리뷰이므로 리포트에 `## Scope Used: [adversarial | quick] (직접 수행 — 격리 없음)` 을 적고, `## 완료:` 종료 선언은 그대로 요구된다.
+아래 `subagent_type:` 블록에서 지킬 것은 `prompt:` 계약(검사 항목·출력 형식·완료 선언)이다.
+서브에이전트가 없으면 **이 세션에서 같은 계약을 직접 수행한다.** 수단이 없다고 단계를 건너뛰거나
+하지 않은 위임을 했다고 보고하지 않는다.
+직접 수행한 리뷰는 독립 리뷰가 아니다 — 리포트에
+`## Scope Used: [adversarial | quick] (직접 수행 — 독립 컨텍스트 없음)` 을 적고, `## 완료:` 종료 선언은
+그대로 요구된다.
 
 ## 2단계: 코드 리뷰 실행
 

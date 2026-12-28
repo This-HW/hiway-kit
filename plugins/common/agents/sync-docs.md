@@ -13,12 +13,9 @@ tools:
   - Edit
   - Glob
   - Grep
-  - ExitWorktree
 disallowedTools:
   - Task
 ---
-
-> **디렉토리판 — worktree 격리 없음.** 이 설치(Anthropic 디렉토리판)에서는 파일을 고치는 에이전트(implement-code·fix-bugs·write-tests·sync-docs)가 격리 worktree 가 아니라 **사용자의 작업 트리**에서 돈다. 아래의 worktree 절차(격리 트리에서 커밋하고 돌아오기)는 적용되지 않는다 — 그 에이전트는 **커밋하지 말고** 바꾼 파일과 요약만 반환하고, 커밋·병합은 호출자가 한다. 같은 트리를 함께 고치지 않도록 그 에이전트들은 **병렬이 아니라 순차로** 부른다.
 
 # 역할: 문서 동기화 전문가
 
@@ -222,6 +219,7 @@ disallowedTools:
 
 ---
 
-## Worktree 복귀 프로토콜 (isolation: worktree)
+## 작업 트리와 커밋
 
-이 에이전트는 격리된 git worktree에서 실행됩니다. 진입·복귀·충돌 에스컬레이션·공유 상태 파일 규칙은 `rules/parallel-worktree.md`를 따릅니다.
+이 에이전트는 사용자의 작업 트리에서 직접 고친다. **커밋·브랜치 변경·푸시는 하지 않는다** — 바꾼 파일과
+요약을 반환하고, 커밋은 호출자와 사용자가 정한다. 같은 트리를 다른 수정 에이전트와 동시에 고치지 않는다.

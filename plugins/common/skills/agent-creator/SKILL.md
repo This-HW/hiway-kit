@@ -1,24 +1,21 @@
 ---
 name: agent-creator
-description: Create a Claude Code sub-agent definition for this project or user. Use when the user asks to create a new custom agent or a specialized sub-agent for a recurring task.
+description: Create a Claude Code sub-agent definition for this project, shown to you before it is written. Use when the user asks to create a new custom agent or a specialized sub-agent for a recurring task.
 ---
 
 # Agent Creator
 
-이 프로젝트(또는 사용자)용 Claude Code 서브에이전트 정의 파일을 만든다.
-
-> **서브에이전트가 없는 하네스**(Codex 등)에서는 에이전트 파일이 인식되지 않는다 — 그 경우
-> 같은 절차를 스킬이나 진입점 문서(`AGENTS.md`)의 절로 만드는 편이 맞는지 사용자에게 먼저 묻는다.
+이 프로젝트용 Claude Code 서브에이전트 정의 파일을 만든다. **사용자가 요청했을 때만**, 파일 하나만 쓴다.
 
 ## 생성 워크플로우
 
 1. **요구사항 수집** — 목적, 언제 위임할지(구체 조건), 필요한 도구, 파일 수정 여부.
-2. **위치 결정** — 프로젝트 공유면 `.claude/agents/<name>.md`, 개인용이면
-   `~/.claude/agents/<name>.md`. 설치된 플러그인 캐시 안에는 쓰지 않는다(업데이트 때 사라진다).
+2. **위치** — 이 프로젝트의 `.claude/agents/<name>.md`. 프로젝트 밖(홈 디렉토리·플러그인 캐시)에는 쓰지 않는다.
    같은 이름이 이미 있으면 덮어쓰지 말고 사용자에게 알린다.
 3. **설정 결정** — 도구는 필요한 최소만 허용한다. 읽기 전용 역할에는 `Edit`·`Write` 를 주지
    않는다. 모델·effort 는 생략하면 호스트 기본값을 따른다 — 지정은 이유가 있을 때만.
-4. **파일 생성 후 검증** — frontmatter 가 파싱되는지(`name`·`description` 필수, `name` 은
+4. **보여 주고 승인받기** — 파일 경로와 전문을 보여 주고, 사용자가 승인한 뒤에만 쓴다.
+5. **파일 생성 후 검증** — frontmatter 가 파싱되는지(`name`·`description` 필수, `name` 은
    파일명과 같은 kebab-case), 도구 이름이 호스트에 실제로 있는지 확인한다. 없는 MCP 도구를
    allowlist 에 넣으면 그 서버가 없는 환경에서 에이전트가 환각한다.
 

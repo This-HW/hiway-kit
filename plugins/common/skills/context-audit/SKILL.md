@@ -1,10 +1,8 @@
 ---
 name: context-audit
-description: Audit what agent context (instruction files, memory, skills, rules, settings) actually loads in this project across harnesses, then propose trims and condition-based rewrites - proposal-only until the user approves. Trigger with /context-audit. Do not use for single-harness prompt or skill audits a native doctor command already covers.
+description: Audit what agent context (instruction files, skills, rules, settings) actually loads in this project across harnesses, then propose trims and condition-based rewrites - proposal-only until the user approves. Trigger with /context-audit. Do not use for single-harness prompt or skill audits a native doctor command already covers.
 disable-model-invocation: true
 ---
-
-> **디렉토리판 — 훅·도구 없음.** 이 설치에는 킷의 `hooks/`·`setup/`·`tools/` 와 `code-intel`·`session-history`·`harness-export` 스킬이 없다. 아래에서 그 파일을 실행하거나 켜라는 단계, 그 스킬을 쓰라는 단계는 **건너뛰고**(없음으로 처리), 다른 설치나 플러그인 캐시에서 같은 이름의 파일을 찾아 쓰지 않는다 — 버전이 다른 도구다. 그 기능을 요청받으면 이 설치에는 없다고 알린다.
 
 # Context Audit — 무엇이 실제로 실리는가
 
@@ -28,31 +26,23 @@ disable-model-invocation: true
 | 설치된 플러그인(이 킷 포함)의 스킬·규칙 자체를 고치고 싶다 | 그 플러그인 저장소에 제안 — 플러그인 캐시는 업데이트 때 덮인다 |
 
 네이티브 도구가 있으면 그 결과를 1단계 입력으로 쓰고, 이 스킬은 그것들이 보지 않는 것 —
-**하네스 간 실제 로드 여부·크기 상한·메모리 위생·조건형으로 다시 쓰기** — 만 맡는다.
+**하네스 간 실제 로드 여부·크기 상한·조건형으로 다시 쓰기** — 만 맡는다.
 
 ## 읽지 않는 경로
 
 `.env*`·`*.env`·`.yarnrc*`·키·인증서(`*.pem`·`*.key`·`id_*`)·토큰 저장소·하네스 인증 파일(`auth.json`·
-`credentials*`)·메모리 DB·`state.db*`·`vault/`·`memories/`. 지침 파일이 `@import` 로 가리켜도 열지 않는다.
+`credentials*`)·메모리 DB·`state.db*`·`vault/`·`memories/`, **Claude 의 메모리와 대화 기록**. 지침 파일이 `@import` 로 가리켜도 열지 않는다.
 존재만 필요하면 `stat` 으로 본다. 전역 설정·홈은 위치·크기만 보고 내용은 사용자가 요청한 파일만 읽는다.
 
 ## 1. 재고
 
 하네스(Claude Code·Codex·Antigravity·Cursor·Hermes)별로 표를 만든다:
 `위치 | 범위(전역/프로젝트/하위 경로) | 로드 조건 | 크기 대 상한 | 근거`.
-대상: 지침 파일, 규칙, 스킬·에이전트 정의, 메모리 색인, 훅·MCP·모델 설정(키 이름만).
+대상: 지침 파일, 규칙, 스킬·에이전트 정의, 훅·MCP·모델 설정(키 이름만).
 
-결정론적 재고 도구가 설치에 있으면 쓴다(없으면 같은 탐색을 손으로 한다):
-
-```bash
-python3 -B <kit-root>/tools/context_inventory.py --root . [--cwd <하위 디렉토리>]
-```
-
-`<kit-root>` 는 이 SKILL.md 의 두 단계 위다. 도구는 프로젝트 루트 안만 보고 `not_inspected` 로 나머지를
-알린다 — 그 위치는 사용자에게 확인을 받아 따로 본다. 루트 안에서 못 본 것은 `scan` 의 수에 있다
-(깊이 상한 밖·읽을 수 없는 디렉토리·이름이 자격 증명과 겹친 파일) — 0 이 아니면 재고 표 아래에 «N곳은 보지
-못했다»고 적는다. `*_unverified`·`*_unmeasured` 는 결함이 아니라 도구가 판정하지 못했다는 뜻이니 직접 확인하거나
-«미확인»으로 적는다. 크기는 바이트이고 토큰 수가 아니다. 도구가 없거나 실패하면 그렇다고 적고 손으로 한다.
+호스트의 파일 찾기·검색 도구로 직접 찾는다. 프로젝트 루트 밖은 사용자에게 확인을 받은 위치만 본다. 읽지
+못했거나 보지 않은 곳이 있으면 재고 표 아래에 «N곳은 보지 못했다»고 적는다. 크기는 바이트로 재고 토큰
+수라고 쓰지 않는다. 판정하지 못한 것은 «미확인»으로 적는다.
 
 ## 2. 진단
 
@@ -63,7 +53,6 @@ python3 -B <kit-root>/tools/context_inventory.py --root . [--cwd <하위 디렉�
 - 파일 간 중복·모순 규칙 · 낡은 모델 ID·지원하지 않는 설정 키
 - 이유 없는 강한 어조(MUST·절대·NEVER) — 조건 + 이유로 바꿀 후보
 - 조용히 버려지는 파일 — 상한 초과, 필수 frontmatter 누락(예: Antigravity 규칙의 `trigger`, Cursor 의 `.mdc`), 다른 파일에 가려져 안 읽힘, 두 하네스가 같은 내용을 두 번 싣는 것
-- 메모리 위생 — 색인 상한 초과, 없는 경로를 가리키는 메모리, 중복 사본
 
 ## 3. 유지 목록 (간소화 대상에서 뺀다)
 

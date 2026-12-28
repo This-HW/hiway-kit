@@ -3,10 +3,6 @@ name: debug
 description: Investigate a failure whose cause is not evident from the error itself - flaky or intermittent failures, failures that only happen in CI or one environment, or errors with several plausible causes across files - by reproducing, isolating, fixing and verifying. Skip it when the message already shows the fix (a missing variable, a typo, a wrong import); just fix that directly.
 ---
 
-> **디렉토리판 — 훅·도구 없음.** 이 설치에는 킷의 `hooks/`·`setup/`·`tools/` 와 `code-intel`·`session-history`·`harness-export` 스킬이 없다. 아래에서 그 파일을 실행하거나 켜라는 단계, 그 스킬을 쓰라는 단계는 **건너뛰고**(없음으로 처리), 다른 설치나 플러그인 캐시에서 같은 이름의 파일을 찾아 쓰지 않는다 — 버전이 다른 도구다. 그 기능을 요청받으면 이 설치에는 없다고 알린다.
-
-> **디렉토리판 — worktree 격리 없음.** 이 설치(Anthropic 디렉토리판)에서는 파일을 고치는 에이전트(implement-code·fix-bugs·write-tests·sync-docs)가 격리 worktree 가 아니라 **사용자의 작업 트리**에서 돈다. 아래의 worktree 절차(격리 트리에서 커밋하고 돌아오기)는 적용되지 않는다 — 그 에이전트는 **커밋하지 말고** 바꾼 파일과 요약만 반환하고, 커밋·병합은 호출자가 한다. 같은 트리를 함께 고치지 않도록 그 에이전트들은 **병렬이 아니라 순차로** 부른다.
-
 # 디버깅 실행
 
 > 4-Phase Debugging
@@ -17,37 +13,31 @@ description: Investigate a failure whose cause is not evident from the error its
 에러 정보: $ARGUMENTS
 
 원인이 여러 개인 실패는 `references/hypothesis-evidence.md`를 읽고 가설별 구분 실험을 기록한다.
-코드 구조/정의/참조가 필요하면 사용 가능한 호스트 도구 또는 `code-intel`을 선택한다.
+코드 구조/정의/참조가 필요하면 사용 가능한 호스트 도구로 확인한다.
 
 ---
 
 ## 파이프라인 구조
 
 ```
-Phase 1 Reproduce → Phase 2 Isolate → Phase 3 Fix → (수정 반영) → Phase 4 Verify
-└─ fix-bugs (진단 전용) ─┘            fix-bugs (격리)               verify-code
+Phase 1 Reproduce → Phase 2 Isolate → Phase 3 Fix → (바뀐 파일 확인) → Phase 4 Verify
+└─ fix-bugs (진단 전용) ─┘            fix-bugs                           verify-code
 ```
 
 ---
 
-## 위임 수단이 없는 하네스 — 강등 경로
+## 서브에이전트를 쓸 수 없을 때
 
-Codex·Hermes에서 킷 에이전트를 위임할 때는 [위임 라우팅](../plan-task/references/task-tools-fallback.md#codex-및-hermes-위임-라우팅)을 따른다.
-
-아래 `subagent_type:` 블록은 운송 수단일 뿐이고, 불변식은 블록의 `prompt:` 계약(검사 항목·출력
-형식·완료 선언)이다. 쓸 수 있는 수단을 호스트에 확인하고 위에서부터 한 칸씩 내려간다:
-**① 네이티브 서브에이전트**(블록 그대로) → **② 호스트의 다른 격리 위임 수단**(에이전트 정의
-본문 `<플러그인 루트>/agents/<이름>.md` 를 **요약 없이** 넘기고 뒤에 `prompt:` 를
-붙인다 — 플러그인 루트 탐색은 `skills/plan-task/references/task-tools-fallback.md` §A. 회신 요약이 아니라 계약
-산출물로 판정한다) → **③ 이 세션에서 같은 계약을 직접 수행.** 수단이 없다고 단계를 건너뛰거나
-하지 않은 위임을 했다고 보고하지 않는다. ③은 격리가 없다 — 판정을 서술이 아니라 재현 명령의 실제 출력으로 하고, 기각한 대안 원인을 최소 1개 적는다.
+아래 `subagent_type:` 블록에서 지킬 것은 `prompt:` 계약(검사 항목·출력 형식·완료 선언)이다.
+서브에이전트가 없으면 **이 세션에서 같은 계약을 직접 수행한다.** 수단이 없다고 단계를 건너뛰거나
+하지 않은 위임을 했다고 보고하지 않는다.
+판정은 서술이 아니라 재현 명령의 실제 출력으로 하고, 기각한 대안 원인을 최소 1개 적는다.
 
 ## Phase 1-2: 재현 및 격리 (Reproduce + Isolate)
 
-> **진단 전용 호출은 격리 이득이 없다.** 읽기·재현 명령만 하고 파일을 고치지 않으므로
-> (`rules/parallel-worktree.md` — 읽기 전용 작업자에 격리를 걸지 않는다) 프롬프트에 "수정 금지"를
-> 명시한다. `fix-bugs` 정의에 격리가 걸려 있어 호출 단위로 끌 수 없는 호스트면 그것은 감수한다 —
-> 이 단계에서 생긴 수정이 있으면 반영하지 않고 버린다.
+> 이 단계는 읽기와 재현 명령만 한다. 프롬프트에 "수정 금지"를 명시하고, Phase 3 의
+> «바뀐 파일 확인» 명령을 위임 전후에 돌려 출력이 같은지 본다. 다르면 되돌리지 말고 무엇이 바뀌었는지
+> 사용자에게 알린다.
 
 ```
 Task tool 사용:
@@ -97,10 +87,17 @@ prompt: |
   - 같은 패턴의 버그가 다른 곳에 없는지 확인
 ```
 
-**수정 반영 [건너뛰기 금지]:** `fix-bugs` 는 `isolation: worktree` 라 수정이 **격리 트리에** 남는다.
-Phase 4 로 가기 전에 그 수정(diff/브랜치)을 **이 세션의 트리에 반영**한다(방법: `rules/parallel-worktree.md`
-의 반환·통합 절). 반영하지 않고 `verify-code` 를 부르면 옛 코드를 검증해 "해결됨"으로 오판한다.
-반영하지 못했으면 Phase 4 를 건너뛰고 "수정 미반영"으로 보고한다.
+**바뀐 파일 확인 [건너뛰기 금지]:** `fix-bugs` 는 이 작업 트리를 직접 고치고 커밋하지 않는다.
+위임하기 **전에** 저장소 루트에서 아래 출력을 저장소 밖 임시 파일에 남기고, 돌아온 뒤 같은 명령의 출력과
+비교한다(사용자가 이미 고치던 변경과 구분된다). 보고에 없는 변경이 있으면 되돌리지 말고 사용자에게 알린다.
+
+```bash
+git status --porcelain -uall
+git diff HEAD
+git ls-files -z --others --exclude-standard | xargs -0 cksum   # 새 파일의 내용 — 위 둘에는 나오지 않는다
+```
+
+확인한 다음 Phase 4 로 간다. 커밋은 사용자가 정한다.
 
 **재시도 상한:** Phase 3→4 를 **최대 3회**까지만 돈다. 3회째에도 재현이 남거나, **무진전 2회**(연속
 두 번의 검증에서 실패 항목이 줄지 않음)이면 멈추고 현재까지의 원인 가설·시도·남은 실패를 사용자에게

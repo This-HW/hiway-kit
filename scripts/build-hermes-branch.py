@@ -40,7 +40,7 @@ hermes 타겟으로 계산한 매니페스트가 AP v1 판정을 통과하는지
 같고 머리말이 정확히 그 문서들에만 있는지, (8) description 교체와 README 교체가 적용되고
 `disable-model-invocation` 이 원본 값 그대로인지를 확인해 하나라도 어긋나면 exit 1.**
 (7)은 양방향이다 — 목록 밖에서 뺀 경로·훅 이름·수정 에이전트를 가리키는 새 문서도, 더는 가리키지 않는데
-목록에 남은 문서도 red 다(디렉토리 빌더의 `DEGRADES_WITHOUT_REMOVED` 관례, 낡은 목록 방지). 경로로 쓴 참조
+목록에 남은 문서도 red 다(낡은 목록 방지). 경로로 쓴 참조
 (`hooks/x` 등)는 제외 목록으로 넘길 수 없다.
 
 스킬 frontmatter 제약의 근거: Hermes `hermes_cli/agent_plugins.py` `_valid_skill_frontmatter` @352b249

@@ -108,4 +108,3 @@ indexLine: 위임 브리프·보고 계약은 rules/delegation-contract.md 를 �
 - **테스트 종료코드를 파이프에 넣지 않는다** — `cmd | tail` 은 rc 를 삼킨다.
   파일로 받거나 `set -o pipefail`. 근거 없으면 부모가 재요청한다.
 - **병합 통지는 통합 브랜치의 최종 SHA** 로 한다. rebase 가 해시를 바꾼다.
-- 자식 마커 스키마: `rules/child-marker.md` — 키 이름이 고정돼 있다.

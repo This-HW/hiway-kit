@@ -25,10 +25,7 @@ description: Structured task planning into a plan file. Use for any new feature,
 요구사항을 명확히 하고 구현 계획을 세운다. Medium/Large 면 결과를 **계획 파일**에 남긴다 —
 규약(위치·frontmatter·절 순서) SSOT: `skills/plan-task/references/plan-format.md`.
 
-**영속 상태는 `plan.md`(와 실행 단계의 checklist)다.** 호스트 태스크 도구는 진행 추적에만
-쓴다 — 세션 스코프이거나(Claude Code) 아예 없는(Codex 등) 하네스가 있어서 세션을 넘지 못한다.
-
-Codex·Hermes에서 킷 에이전트를 위임할 때는 [위임 라우팅](references/task-tools-fallback.md#codex-및-hermes-위임-라우팅)을 따른다.
+**영속 상태는 `plan.md` 다.** 호스트 태스크 도구는 진행 추적에만 쓴다 — 세션을 넘지 못한다.
 
 ---
 
@@ -37,8 +34,7 @@ Codex·Hermes에서 킷 에이전트를 위임할 때는 [위임 라우팅](refe
 1. 호스트 태스크 도구가 있으면 로드한다(Claude Code: `ToolSearch("select:TaskCreate,TaskUpdate,TaskList")`).
 
    > **Task 도구가 없으면 멈추지 말고 대체 경로로 간다** — `skills/plan-task/references/task-tools-fallback.md`
-   > §B 가 소유한다. `[Planning]` 단계의 대체는 **대화창 진행표 + `plan.md`** 다 — checklist 에는
-   > 걸지 않는다(걸 `verify` 명령이 없다).
+   > 가 소유한다. `[Planning]` 단계의 대체는 **대화창 진행표 + `plan.md`** 다.
 
    이미 `[Planning]` Task 가 있으면 생성을 건너뛴다. 없으면(도구가 있을 때만):
 
@@ -74,9 +70,9 @@ Codex·Hermes에서 킷 에이전트를 위임할 때는 [위임 라우팅](refe
      `-2`, `-3`) — 만든 경로를 한 줄로 알린다.
    - 둘 다 아니면 **묻는다**: ① `docs/plans/<날짜>-<slug>/plan.md` 를 새로 만든다 ② 다른 경로
      ③ 파일 없이 대화로만. 답을 받기 전에는 아무 디렉토리도 만들지 않는다. `docs/plans/` 밖에 두면
-     세션 시작의 활성 계획 자동 발견은 그 파일을 보지 못한다고 함께 알린다.
+     `auto-dev` 의 «활성 계획 전부 진행»이 그 파일을 찾지 못한다고 함께 알린다.
      ③이면 계획을 대화창에 두고 **`auto-dev` 로 넘기지 않는다** — Medium 이상의 auto-dev 는 계획
-     디렉토리(checklist·Validation)를 전제한다. 구현은 사용자가 원하면 그 대화의 계획대로 직접 하고
+     디렉토리를 전제한다. 구현은 사용자가 원하면 그 대화의 계획대로 직접 하고
      완료 조건 명령으로 검증한다.
    - **사용자가 없는 실행**(위임 브리프를 받은 워커 — `child-session`): 묻지 않는다. 브리프가 정한
      자리에 두고, 정하지 않았으면 파일을 만들지 않고 계획을 완료 보고에 담아 부모에게 넘긴다.
@@ -168,7 +164,7 @@ Codex·Hermes에서 킷 에이전트를 위임할 때는 [위임 라우팅](refe
 **Small 은 계획 파일이 없다.** Small 경로의 정본은 `elicitation.md` §6 이고(바로 구현 + 완료 조건
 명령으로 검증), plan-task 가 Small 로 판정하면 대화창의 계획을 인자 없이 `auto-dev` 에 넘겨 그
 Step 4(가벼운 경로)로 실행하거나, 사용자가 원하면 `auto-dev` 없이 직접 구현한다. 어느 쪽이든
-Medium 이상의 절차(계획 파일·checklist·Validation 3단계)를 Small 에 씌우지 않는다.
+Medium 이상의 절차(계획 파일·Validation 3단계)를 Small 에 씌우지 않는다.
 
 ```
 /auto-dev docs/plans/<YYYY-MM-DD>-<slug>
@@ -181,6 +177,5 @@ Medium 이상의 절차(계획 파일·checklist·Validation 3단계)를 Small �
 플러그인 루트 기준 경로다(소비자 프로젝트 cwd 기준이 아니다):
 계획 파일 규약 `skills/plan-task/references/plan-format.md` · 요구사항 정련 절차
 `skills/plan-task/references/elicitation.md` · 경계 검사 절차
-`skills/plan-task/references/boundary-check.md` · Task 도구 폴백·킷 도구 탐색
-`skills/plan-task/references/task-tools-fallback.md` · Planning 프로토콜은 규범
-`planning-protocol`(세션 주입).
+`skills/plan-task/references/boundary-check.md` · Task 도구 폴백
+`skills/plan-task/references/task-tools-fallback.md` · Planning 프로토콜 `rules/planning-protocol.md`.

@@ -2,7 +2,7 @@
 
 Claude 디렉토리는 비 Verified 조직에게서 command 훅(2026-11-06), 스크립트 파일과 허용 목록 밖
 frontmatter 키(2026-11-21)를 받지 않는다. 디렉토리가 추적할 브랜치가 **디렉토리판**(스크립트·훅·도구
-의존 스킬을 빼고 `isolation` 을 지운 트리)인지, 이름이 바뀐 제외 대상과 새 스크립트를 조용히 통과시키지
+의존 스킬을 빼고 `isolation` 을 지우고, 뺀 것에 기대는 본문을 고친 트리)인지, 이름이 바뀐 제외 대상과 새 스크립트를 조용히 통과시키지
 않는지, 그리고 **실제 레포 HEAD 가 통과하는지**(픽스처만으로는 "동작한다"가 아니다)를 고정한다.
 """
 
@@ -28,6 +28,7 @@ GOLDEN_UPDATE_GUIDANCE = (
 with pytest.MonkeyPatch.context() as monkeypatch:
     monkeypatch.syspath_prepend(str(SCRIPT.parent))
     mod = load_module_by_path(SCRIPT, "build_directory_branch_t")
+    edits = load_module_by_path(SCRIPT.parent / "directory_edits.py", "directory_edits_t")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -54,6 +55,7 @@ def _commit_all(repo: Path, message: str) -> str:
 
 @pytest.fixture()
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(mod, "EDITS", FIXTURE_EDITS)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_AUTHOR_NAME", "t")
     monkeypatch.setenv("GIT_AUTHOR_EMAIL", "t@example.com")
@@ -79,6 +81,12 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "skills/code-intel/SKILL.md": "---\nname: code-intel\ndescription: d\n---\n",
         "skills/session-history/SKILL.md": "---\nname: session-history\ndescription: d\n---\n",
         "skills/harness-export/SKILL.md": "---\nname: harness-export\ndescription: d\n---\n",
+        "skills/using-hiway-kit/SKILL.md": "---\nname: using-hiway-kit\ndescription: d\n---\n",
+        "skills/a/agents/openai.yaml": "policy: {}\n",
+        **{f"rules/{name}.md": "rule\n" for name in REMOVED_RULES},
+        ".codex-plugin/plugin.json": "{}",
+        ".cursor-plugin/plugin.json": "{}",
+        "plugin.json": "{}",
         "agents/fix.md": AGENT,
         "README.md": README,
         "evals/.gitignore": "*.json\n",
@@ -92,6 +100,14 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+REMOVED_RULES = (
+    "agent-delegation-chain",
+    "agent-system",
+    "child-marker",
+    "feedback-loop",
+    "mcp-usage",
+    "task-resume",
+)
 README = (
     "# kit\n\nIntro.\n\n## Install\n\n```bash\n/plugin marketplace add o/r\n/plugin install kit@r\n```\n\n"
     "Install from the repository marketplace for the full kit.\n\n"
@@ -100,10 +116,35 @@ README = (
     "## Hooks (auto-registered in Claude Code)\n\n- **Stop** — lints edited files\n\n"
     "## License\n\nMIT\n"
 )
+
+#: 픽스처용 편집 표 — 실물 표(`directory_edits.EDITS`)는 실제 레포로 검사한다(`test_real_repo_head_passes`).
+#: 빌더가 실제로 쓰는 클래스여야 `isinstance` 가 맞는다.
+_E = mod.apply_edits.__globals__
+def _fixture_readme_edits() -> tuple[object, ...]:
+    """실물 README 절 편집에서 새 내용은 그대로 쓰고 지문만 픽스처 README 의 것으로 바꾼다."""
+    out = []
+    for edit in mod.EDITS["README.md"]:
+        if isinstance(edit, _E["Section"]):
+            begin, stop = _E["_range"](README, edit)
+            out.append(_E["Section"](edit.heading, edit.new, _E["_digest"](README[begin:stop])))
+    return tuple(out)
+
+
+FIXTURE_EDITS = {
+    "README.md": _fixture_readme_edits(),
+    "agents/fix.md": (
+        _E["Section"](
+            "## Worktree",
+            "## 작업 트리\n\n" + mod.WORKING_TREE_RULE,
+            source=_E["_digest"]("## Worktree\n\nCommit in the worktree.\n"),
+        ),
+    ),
+    "skills/auto-dev/SKILL.md": (_E["Swap"]("Run `<kit>/tools/checklist.py`.\n", "Track in `plan.md`.\n"),),
+}
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 AGENT = (
     "---\nname: fix\ndescription: |\n  fixes bugs\nmodel: sonnet\n"
-    "isolation: worktree\ntools:\n  - Read\n---\n\nisolation: body line stays\n"
+    "isolation: worktree\ntools:\n  - Read\n---\n\nisolation: body line stays\n\n## Worktree\n\nCommit in the worktree.\n"
 )
 
 
@@ -130,6 +171,12 @@ def test_write_builds_the_directory_edition(repo: Path) -> None:
         "skills/code-intel/SKILL.md",
         "skills/session-history/SKILL.md",
         "skills/harness-export/SKILL.md",
+        "skills/using-hiway-kit/SKILL.md",
+        "skills/a/agents/openai.yaml",
+        ".codex-plugin/plugin.json",
+        ".cursor-plugin/plugin.json",
+        "plugin.json",
+        *(f"rules/{name}.md" for name in REMOVED_RULES),
     ):
         assert f"plugins/common/{gone}" not in files, gone
     assert {
@@ -143,9 +190,9 @@ def test_write_builds_the_directory_edition(repo: Path) -> None:
     front, rest = agent.split("\n---\n", 1)
     assert "isolation" not in front
     assert "model: sonnet" in front and "  - Read" in front
-    # 격리를 지운 에이전트는 frontmatter 바로 뒤에 머리말 — 본문의 같은 글자는 그대로
-    assert rest.startswith("\n> **디렉토리판 — worktree 격리 없음.**")
-    assert "isolation: body line stays" in rest
+    assert "isolation: body line stays" in rest  # 본문의 같은 글자는 그대로
+    # 격리를 지운 에이전트의 worktree 절은 «커밋하지 않는다»로 바뀐다
+    assert mod.WORKING_TREE_RULE.strip() in rest and "Commit in the worktree" not in rest
     assert _git(repo, "rev-list", "--parents", "-n1", "directory").split()[1:] == [src]
     # 작업 트리·인덱스는 건드리지 않는다
     assert (repo / "plugins/common/hooks/hooks.json").exists()
@@ -153,19 +200,158 @@ def test_write_builds_the_directory_edition(repo: Path) -> None:
     assert _git(repo, "status", "--porcelain") == ""
 
 
-def test_notes_on_documents_that_lean_on_removed_parts(repo: Path) -> None:
-    """뺀 도구를 가리키는 문서·격리를 지운 에이전트를 부르는 문서에는 머리말, 아무것도 안 가리키면 그대로."""
+def test_documents_are_edited_not_annotated(repo: Path) -> None:
+    """뺀 도구에 기대는 문장은 바뀌고, 편집 표에 없는 문서는 바이트 그대로다."""
     mod.main(["--write", "--repo", str(repo)])
-    b = _git(repo, "show", "directory:plugins/common/skills/auto-dev/SKILL.md")
-    c = _git(repo, "show", "directory:plugins/common/skills/c/SKILL.md")
-    a = _git(repo, "show", "directory:plugins/common/skills/a/SKILL.md")
-    readme = _git(repo, "show", "directory:plugins/common/README.md")
-    assert "디렉토리판 — 훅·도구 없음" in b and b.startswith("---\nname: auto-dev")
-    # 머리말 뒤에는 빈 줄 — 없으면 Markdown 이 다음 문단을 인용 블록에 흡수한다
-    assert "\n\nRun `<kit>/tools/checklist.py`." in b
-    assert "디렉토리판 — worktree 격리 없음" in c
-    assert "디렉토리판" not in a
-    assert "디렉토리판" not in readme  # 플러그인 README 는 본문에서 직접 설명한다
+    auto_dev = _git(repo, "show", "directory:plugins/common/skills/auto-dev/SKILL.md")
+    assert "checklist" not in auto_dev and auto_dev.endswith("Track in `plan.md`.")
+    for same in ("skills/a/SKILL.md", "skills/c/SKILL.md", "rules/r.md"):
+        path = f"plugins/common/{same}"
+        assert _git(repo, "show", f"directory:{path}") == _git(repo, "show", f"main:{path}")
+
+
+def test_changed_source_sentence_stops_the_build(repo: Path) -> None:
+    """main 의 문장이 바뀌면 옛 편집을 조용히 건너뛰지 않는다."""
+    path = repo / "plugins/common/skills/auto-dev/SKILL.md"
+    path.write_text(path.read_text().replace("Run `<kit>/tools/checklist.py`.", "Call the tracker."))
+    _commit_all(repo, "reword")
+    _check_fails(repo, r"skills/auto-dev/SKILL\.md: 원문이 예상과 다르다 — Swap")
+
+
+def test_renamed_edited_document_stops_the_build(repo: Path) -> None:
+    _git(repo, "mv", "plugins/common/skills/auto-dev", "plugins/common/skills/auto-dev2")
+    _commit_all(repo, "rename")
+    _check_fails(repo, "고칠 문서가 없다.*skills/auto-dev/SKILL.md")
+
+
+def test_isolated_agent_without_the_no_commit_rule_fails(repo: Path) -> None:
+    """새 수정 에이전트가 편집 없이 들어오면 격리만 지워진 채 나가지 않는다."""
+    (repo / "plugins/common/agents/new.md").write_text(AGENT.replace("name: fix", "name: new"))
+    _commit_all(repo, "new agent")
+    _check_fails(repo, "커밋하지 않는다.*agents/new.md$")
+
+
+def _edit(kind: str, *args: str, of: str = "") -> object:
+    """`of` 는 바꿀 범위의 원문 — 지문을 여기서 만든다."""
+    return getattr(edits, kind)(*args, **({} if kind == "Swap" else {"source": edits._digest(of)}))
+
+
+@pytest.mark.parametrize(
+    ("text", "edit", "want"),
+    [
+        ("a b\n", _edit("Swap", "b", "c"), "a c\n"),
+        ("b b\n", _edit("Swap", "b", "c"), None),  # 두 번
+        ("x\nfrom\nmid\nto end\ny\n", _edit("Block", "from", "to", "N\n", of="from\nmid\nto end\n"), "x\nN\ny\n"),
+        ("x\nfrom\nNEW\nto end\n", _edit("Block", "from", "to", "", of="from\nmid\nto end\n"), None),
+        ("one line, more\n", _edit("Block", "one", "one", "", of="one line\n"), None),  # 줄 뒤에 덧붙음
+        ("x\nto\nfrom\n", _edit("Block", "from", "to", ""), None),  # 순서가 뒤집힘
+        ("## A\none\n## B\ntwo\n", _edit("Section", "## A", "## Z\n", of="## A\none\n"), "## Z\n## B\ntwo\n"),
+        ("## A\none\nNEW rule\n## B\n", _edit("Section", "## A", "", of="## A\none\n"), None),
+        ("## A\none\n### New\n## B\n", _edit("Section", "## A", "", of="## A\none\n"), None),
+        ("## A\n### S\n## B\n", _edit("Section", "## A", "", of="## A\n### S\n"), "## B\n"),
+        ("## A\n```bash\n## no\n```\n## B\n", _edit("Section", "## A", "", of="## A\n```bash\n## no\n```\n"), "## B\n"),
+        ("## A\n~~~\n## no\n~~~\n## B\n", _edit("Section", "## A", "", of="## A\n~~~\n## no\n~~~\n"), "## B\n"),
+        ("## A\n```\nopen\n## B\n", _edit("Section", "## A", "", of="## A\n```\nopen\n"), None),  # 닫히지 않은 펜스
+        ("## A\n## A\n", _edit("Section", "## A", "", of="## A\n"), None),
+        ("## A\nlast", _edit("Section", "## A", "## Z\n", of="## A\nlast"), "## Z\n"),
+    ],
+)
+def test_edit_operations(text: str, edit: object, want: str | None) -> None:
+    assert edits._apply_one(text, edit)[0] == want
+
+
+def test_rewrite_needs_the_known_source() -> None:
+    known = edits._digest("old\n")
+    assert edits._apply_one("old\n", edits.Rewrite(known, "new\n")) == ("new\n", "")
+    new, reason = edits._apply_one("changed\n", edits.Rewrite(known, "new\n"))
+    assert new is None and edits._digest("changed\n") in reason  # 고칠 값을 알려 준다
+
+
+def _edition_text(rel: str) -> str:
+    """실제 레포의 문서를 디렉토리판으로 바꾼 본문."""
+    text = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "show", f"HEAD:plugins/common/{rel}"], check=True, capture_output=True, text=True
+    ).stdout
+    return mod._transform(rel, text)
+
+
+def _bash_block(text: str, needle: str) -> str:
+    blocks = [b for b in re.findall(r"(?ms)^```bash\n(.*?)^```", text) if needle in b]
+    assert len(blocks) == 1, (needle, len(blocks))
+    return blocks[0]
+
+
+def _run(script: str, cwd: Path) -> str:
+    done = subprocess.run(["bash", "-c", script], cwd=cwd, check=True, capture_output=True, text=True)
+    assert not done.stderr, done.stderr
+    return done.stdout
+
+
+@pytest.fixture()
+def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """커밋 둘이 있는 소비자 저장소 — 마지막 커밋은 `last.py` 만 바꿨다."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
+    root = tmp_path / "consumer"
+    (root / "sub").mkdir(parents=True)
+    _git(root, "init", "-q", "-b", "main")
+    for name, value in (("user.name", "t"), ("user.email", "t@example.invalid")):
+        _git(root, "config", name, value)
+    (root / "app.py").write_text("a = 1\n")
+    _commit_all(root, "one")
+    (root / "last.py").write_text("b = 1\n")
+    _commit_all(root, "two")
+    return root
+
+
+def test_review_sees_new_files_before_they_are_committed(work: Path) -> None:
+    """이 판은 커밋하지 않으므로 새 파일이 `git diff` 에 없는 것이 기본 상태다 — review 가 그것을 빠뜨리면 거짓 통과다."""
+    script = _bash_block(_edition_text("skills/review/SKILL.md"), "읽을 대상")
+    assert _run(script, work).split() == ["last.py"]  # 깨끗하면 마지막 커밋
+    (work / "sub" / "login.py").write_text("c = 1\n")
+    assert _run(script, work).split() == ["sub/login.py"]  # 새 파일만 — 직전 커밋을 대신 보지 않는다
+    (work / "app.py").write_text("a = 2\n")
+    assert _run(script, work / "sub").split() == ["app.py", "sub/login.py"]  # 하위 폴더에서 불러도 같다
+
+
+def test_review_sees_new_files_under_other_git_settings(work: Path) -> None:
+    script = _bash_block(_edition_text("skills/review/SKILL.md"), "읽을 대상")
+    _git(work, "config", "status.showUntrackedFiles", "no")
+    (work / "로그인.py").write_text("c = 1\n")
+    assert _run(script, work).split() == ["로그인.py"]  # 열 수 있는 이름으로 나온다
+
+
+def test_review_does_not_open_secret_files() -> None:
+    """이 판에는 `protect-sensitive` 훅이 없다 — 본문이 막지 않으면 커밋 전 `.env` 가 전문으로 읽힌다."""
+    text = _edition_text("skills/review/SKILL.md")
+    step = text[text.index("## 1단계: 리뷰 입력 준비") : text.index("## 1.5단계")]
+    assert "열지 않는다" in step and all(name in step for name in ("`.env*`", "`*.pem`", "`*.key`", "`id_*`"))
+
+
+def test_review_lints_new_python_files(work: Path) -> None:
+    script = _bash_block(_edition_text("skills/review/SKILL.md"), "PYS=$(git -C")
+    head = script[: script.index('cd "$TOP"')] + 'printf "%s\\n" "$PYS"'
+    (work / "app.py").write_text("a = 2\n")
+    (work / "sub" / "로그인.py").write_text("c = 1\n")
+    assert _run(head, work).split() == ["app.py", "sub/로그인.py"]
+
+
+@pytest.mark.parametrize("skill", ["auto-dev", "test", "debug"])
+def test_changed_file_check_sees_every_kind_of_change(work: Path, skill: str) -> None:
+    """수정을 위임하는 스킬 셋의 «위임 전후 비교» 명령이 실제로 변경을 드러내는가."""
+    script = _bash_block(_edition_text(f"skills/{skill}/SKILL.md"), "git status --porcelain -uall")
+    (work / "sub" / "a.py").write_text("x = 1\n")
+    seen = {_run(script, work)}
+    for path, body in (
+        ("sub/a.py", "x = 2\n"),  # 이미 있던 새 파일의 내용
+        ("sub/b.py", "y = 1\n"),  # 같은 새 폴더에 하나 더
+        ("app.py", "a = 2\n"),  # 추적 파일
+        ("app.py", "a = 3\n"),  # 이미 바뀐 추적 파일
+    ):
+        (work / path).write_text(body)
+        out = _run(script, work)
+        assert out not in seen, path
+        seen.add(out)
 
 
 def test_edition_does_not_send_users_to_another_install(repo: Path) -> None:
@@ -182,8 +368,8 @@ def test_readme_describes_the_edition_it_ships_with(repo: Path) -> None:
     mod.main(["--write", "--repo", str(repo)])
     readme = _git(repo, "show", "directory:plugins/common/README.md")
     heads = [line for line in readme.splitlines() if line.startswith("## ")]
-    assert heads == ["## This edition", "## Key Skills", "## Agents", "## What it runs", "## License"]
-    assert "no hooks" in readme and "`code-intel`" in readme
+    assert heads == ["## This edition", "## Try it", "## Key Skills", "## Agents", "## What it runs", "## License"]
+    assert "no hooks" in readme and "code-intel" not in readme
     assert "lints edited files" not in readme
     assert "5 skills total" not in readme and "auto-discovered" in readme
     assert "implement-code runs in a worktree." in readme and readme.startswith("# kit\n\nIntro.")
@@ -193,19 +379,27 @@ def test_readme_describes_the_edition_it_ships_with(repo: Path) -> None:
     ("old", "new"),
     [
         ("## Install", "## Renamed"),
-        ("## Key Skills", "## Renamed"),
         ("## Hooks (auto-registered in Claude Code)", "## Renamed"),
-        ("## License", "## Renamed"),
         ("## Agents\n", "## Install\n"),  # 같은 제목이 둘
-        ("## License", "## Troubleshooting\n\nx\n\n## License"),  # 훅 절과 함께 지워질 새 절
+        ("lints edited files", "lints edited files and calls the network"),  # 지워질 절 안의 새 문장
+        ("## License", "### Network\n\nx\n\n## License"),  # 훅 절과 함께 지워질 하위 절
     ],
 )
 def test_changed_readme_sections_stop_the_build(repo: Path, old: str, new: str) -> None:
-    """절 이름·순서가 바뀌거나 사이에 새 절이 끼면 엉뚱하게 자르지 않고 멈춘다."""
+    """바꿀 절의 제목이나 내용이 달라지면 조용히 지우지 않고 멈춘다."""
     path = repo / "plugins" / "common" / "README.md"
+    assert old in path.read_text()
     path.write_text(path.read_text().replace(old, new))
     _commit_all(repo, "change sections")
-    _check_fails(repo, "README_SECTIONS")
+    _check_fails(repo, r"README\.md: 원문이 예상과 다르다 — Section")
+
+
+def test_new_readme_section_is_kept(repo: Path) -> None:
+    path = repo / "plugins" / "common" / "README.md"
+    path.write_text(path.read_text().replace("## License", "## Troubleshooting\n\nx\n\n## License"))
+    _commit_all(repo, "new section")
+    assert mod.main(["--write", "--repo", str(repo)]) == 0
+    assert "## Troubleshooting" in _git(repo, "show", "directory:plugins/common/README.md")
 
 
 def test_changed_skill_count_sentence_stops_the_build(repo: Path) -> None:
@@ -249,7 +443,7 @@ def test_new_install_steering_fails(repo: Path, rel: str, body: str) -> None:
 
 
 def test_ordinary_wording_is_not_steering(repo: Path) -> None:
-    body = "전체판정은 PASS 다. The plugin adds a rule. 마켓플레이스 설치·훅 신뢰 승인 후에만 돈다.\n"
+    body = "전체판정은 PASS 다. The plugin adds a rule. 마켓플레이스 설치 상태를 묻지 않는다. `src/hooks/useAuth.ts`·`src/setup/index.ts`.\n"
     (repo / "plugins" / "common" / "rules" / "r.md").write_text(body)
     _commit_all(repo, "ordinary")
     assert mod.main(["--check", "--repo", str(repo)]) == 0
@@ -295,11 +489,12 @@ def test_malformed_frontmatter_stops_the_build(repo: Path, raw: bytes) -> None:
 
 def test_leftover_key_is_found_by_an_independent_scan(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """지우는 변환이 빠져도(회귀) 결과 검사가 지우는 코드와 다른 방법으로 남은 키를 찾는다."""
-    monkeypatch.setattr(mod, "_transform", lambda rel, text: text)
+    monkeypatch.setattr(mod, "_strip_keys", lambda text, *args, **kwargs: text)
     _check_fails(repo, "지운 frontmatter 키가 남았다")
 
 
-def test_non_ascii_agent_path_is_stripped(repo: Path) -> None:
+def test_non_ascii_agent_path_is_stripped(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(mod.EDITS, "agents/한글 에이전트.md", FIXTURE_EDITS["agents/fix.md"])
     (repo / "plugins/common/agents/한글 에이전트.md").write_text(AGENT)
     _commit_all(repo, "korean name")
     mod.main(["--write", "--repo", str(repo)])
@@ -395,7 +590,7 @@ def test_missing_excluded_path_fails(repo: Path) -> None:
     """뺄 경로가 원본에 없으면(이름 변경) 아무것도 빼지 않은 트리를 디렉토리판이라 부르지 않는다."""
     _git(repo, "mv", "plugins/common/tools", "plugins/common/tools2")
     _commit_all(repo, "rename")
-    _check_fails(repo, "뺄 경로가 없다")
+    _check_fails(repo, "뺄 경로나 고칠 문서가 없다")
 
 
 @pytest.mark.parametrize(
@@ -419,28 +614,34 @@ def test_new_file_the_directory_refuses_fails(repo: Path, rel: str, data: bytes)
     _check_fails(repo, "받지 않는 파일")
 
 
-def test_reference_to_removed_path_without_note_fails(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """머리말을 넣는 변환이 빠지면(회귀) 뺀 경로를 가리키는 문서·격리를 지운 에이전트가 그대로 나가지 않는다."""
-    monkeypatch.setattr(
-        mod,
-        "_transform",
-        lambda rel, text: mod._strip_keys(text, ("isolation",), label=mod._LOG_LABEL)
-        if rel.startswith("agents/")
-        else text,
-    )
-    _check_fails(repo, "머리말이 있어야 하는데 없는 문서")
-
-
 @pytest.mark.parametrize(
     "body",
-    ["Run `<kit>/tools/new_tool.py`.\n", "Use the `code-intel` skill.\n"],
+    [
+        "Run `<kit>/tools/new_tool.py`.\n",
+        "Use the `code-intel` skill.\n",
+        "`rules/task-resume.md` 를 읽는다.\n",
+        "`checklist.json` 을 읽는다.\n",
+        "Stop 훅이 다시 검증한다.\n",
+        "This agent has `isolation: worktree`.\n",
+        "`<kit>/setup/git-hooks/reference-transaction` 를 켠다.\n",
+        "규칙은 상시 주입된다.\n",
+        "`rules/feedback-loop.md` 와 feedback ledger 를 쓴다.\n",
+        "`child.json` 마커를 쓴다.\n",
+        "`kit_root` 를 찾는다.\n",
+    ],
 )
-def test_new_document_pointing_at_removed_parts_fails(repo: Path, body: str) -> None:
-    """허용 목록 밖의 새 문서가 뺀 도구·스킬을 가리키면 조용히 머리말만 달고 나가지 않는다 — 뺄지 남길지 사람이 정한다."""
+def test_document_pointing_at_removed_parts_fails(repo: Path, body: str) -> None:
+    """뺀 도구·스킬·규칙·훅을 말하는 문장은 그대로 나가지 않는다 — 뺄지 고칠지 사람이 정한다."""
     (repo / "plugins/common/skills/new").mkdir()
     (repo / "plugins/common/skills/new/SKILL.md").write_text("---\nname: new\ndescription: d\n---\n" + body)
     _commit_all(repo, "new skill")
-    _check_fails(repo, "새 문서")
+    _check_fails(repo, r"이 판에 없는 것.*skills/new/SKILL\.md:5 «")
+
+
+def test_missing_glob_target_fails(repo: Path) -> None:
+    _git(repo, "rm", "-q", "plugins/common/skills/a/agents/openai.yaml")
+    _commit_all(repo, "drop codex skill settings")
+    _check_fails(repo, "EXCLUDED_GLOBS")
 
 
 def test_symlink_or_executable_file_fails(repo: Path) -> None:
@@ -482,10 +683,10 @@ def test_manifest_hooks_field_fails(repo: Path) -> None:
 
 
 def test_fixture_tree_golden(repo: Path) -> None:
-    """픽스처에서 제외 경로·frontmatter·머리말 변환의 전체 결과를 고정한다."""
+    """픽스처에서 제외 경로·frontmatter·본문 편집의 전체 결과를 고정한다."""
     source = _git(repo, "rev-parse", "HEAD")
     tree = mod.derive_tree(repo, source)
-    assert tree == "ff7f1dac9325d79faa1d1995835c01901628c375", (
+    assert tree == "817850e3abed3eea09bd003de8eb8b45d3dae5f9", (
         f"디렉토리판 픽스처 트리가 바뀌었다. {GOLDEN_UPDATE_GUIDANCE}"
     )
 
@@ -502,7 +703,7 @@ def test_real_repo_plugin_tree_oracle() -> None:
     )
     tree = mod.derive_tree(REPO_ROOT, source)
     plugin_tree = _git(REPO_ROOT, "rev-parse", f"{tree}:plugins/common")
-    assert plugin_tree == "832d2c74f218f7b8b38a031178a6e5475c1afa4d", (
+    assert plugin_tree == "76c6170113c967b9a67510e5fa732af75e515285", (
         f"v5.11.0 원본에서 만든 디렉토리판 트리가 기대와 다르다. {GOLDEN_UPDATE_GUIDANCE}"
     )
 

@@ -53,11 +53,11 @@ Path A is the reviewed listing. **Today it serves 5.5.1, which still has the hoo
 (installed on a clean Claude Code 2.1.346 config, 2026-12-14). **From 5.9.1 the version sent there is
 a reduced edition**, and path A switches to it once one is accepted (5.9.1 and 5.11.0 were not): Anthropic's
 directory accepts command hooks, script files and some agent frontmatter keys only from Verified
-organizations, and this kit's publisher is not one yet. That edition has the skills and agents; the
-rule files ship too, but without hooks nothing loads them. It has no Python tools and no
-`code-intel`, `session-history` or `harness-export` (they need those tools), and agents run without
+organizations, and this kit's publisher is not one yet. That edition has most of the skills and
+all agents; the rule files they refer to ship too, but without hooks nothing loads them on its own. It has no
+Python tools and no `code-intel`, `session-history` or `harness-export` (they need those tools), and agents run without
 worktree isolation — the four agents that edit code and docs return their changes without committing
-and run one at a time. Most pages that rely on a missing part say so at the top. For the full kit on
+and run one at a time. Its pages are edited to leave out steps that need a missing part. For the full kit on
 every version, use path B. Path B and the
 5.5.1 path A were verified on a clean Claude Code config (no claude.ai sign-in) on 2026-10-05. The listing does not yet show up in claude.ai's web directory search; the install
 command above works regardless.
