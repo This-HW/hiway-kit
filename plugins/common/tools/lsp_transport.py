@@ -358,25 +358,6 @@ class Connection:
         if getattr(self, "guard", None) is not None:
             self.finish_indexed(graceful=False)
             return
-        if getattr(self, "deadline", None) is not None:
-            # Fallback shares the time budget, not indexed RSS/disk policy.
-            # Kill the still-waitable leader's group before reaping its PID.
-            try:
-                if self.process.returncode is None:
-                    with suppress(ProcessLookupError):
-                        os.killpg(self.process.pid, signal.SIGKILL)
-                    try:
-                        self.process.wait(timeout=max(.05, self.deadline.remaining(cleanup=True)))
-                    except subprocess.TimeoutExpired as exc:
-                        raise IndexUnavailable("index_deadline", "Fallback child exit exceeded its cleanup deadline") from exc
-            finally:
-                with suppress(OSError, ValueError):
-                    self.process.stdin.close()
-                with suppress(OSError, ValueError):
-                    self.process.stdout.close()
-                self.reader.join(timeout=self.deadline.remaining(cleanup=True))
-                self._indexed_finished = True
-            return
         def signal_group(sig):
             try:
                 os.killpg(self.process.pid, sig)
@@ -400,6 +381,26 @@ class Connection:
                     # Reaped/zombie-only groups can still return EPERM. A
                     # second denial must not mask the query result or error.
 
+        if getattr(self, "deadline", None) is not None:
+            # Fallback shares the time budget, not indexed RSS/disk policy.
+            # Kill the still-waitable leader's group before reaping its PID.
+            try:
+                if self.process.returncode is None:
+                    # A server that already exited leaves a zombie-only group,
+                    # which macOS refuses to signal (EPERM).
+                    signal_group(signal.SIGKILL)
+                    try:
+                        self.process.wait(timeout=max(.05, self.deadline.remaining(cleanup=True)))
+                    except subprocess.TimeoutExpired as exc:
+                        raise IndexUnavailable("index_deadline", "Fallback child exit exceeded its cleanup deadline") from exc
+            finally:
+                with suppress(OSError, ValueError):
+                    self.process.stdin.close()
+                with suppress(OSError, ValueError):
+                    self.process.stdout.close()
+                self.reader.join(timeout=self.deadline.remaining(cleanup=True))
+                self._indexed_finished = True
+            return
         try:
             if os.name == "posix":
                 signal_group(signal.SIGTERM)

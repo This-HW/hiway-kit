@@ -12,6 +12,8 @@ from pathlib import Path
 from intel_runtime import child_environment
 
 READ_CHUNK_BYTES = 64 * 1024
+RETRY_SECONDS = 0.005
+CLEANUP_SECONDS = 1.0  # shared by every wait after the request deadline
 
 
 class ProcessBudget:
@@ -54,6 +56,7 @@ class ProcessBudget:
                                    start_new_session=True,
                                    env=child_environment(self.root, identity=getattr(command[0], "workspace_identity", None)))
         stdout, stderr = bytearray(), bytearray()
+        failed = True
         try:
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ, stdout)
@@ -70,23 +73,41 @@ class ProcessBudget:
                         self.remaining_bytes -= len(chunk)
                         key.data.extend(chunk)
                 returncode = process.wait(timeout=remaining_time())
+            failed = False
             return subprocess.CompletedProcess(command, returncode, bytes(stdout), bytes(stderr))
         finally:
             # Kill the group even if its leader exited: children can still hold
             # a pipe open, or close both pipes and outlive a successful command.
+            cleanup_deadline = time.monotonic() + CLEANUP_SECONDS
+
+            def cleanup_time() -> float:
+                return max(0.0, cleanup_deadline - time.monotonic())
+
             try:
                 with suppress(ProcessLookupError):
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except PermissionError:
-                        # macOS returns EPERM for a zombie-only group. Reap the
-                        # exited leader and retry; never ignore a live denial.
-                        if process.poll() is None:
-                            raise
-                        os.killpg(process.pid, signal.SIGKILL)
+                    while True:
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                            break
+                        except PermissionError:
+                            # macOS returns EPERM for a zombie-only group: from a
+                            # few ms before poll() can reap an exiting leader until
+                            # its orphans are reaped. Retry within the cleanup time.
+                            # If the denial lasts, nothing confirms that the group
+                            # stopped, so report it.
+                            with suppress(subprocess.TimeoutExpired):
+                                process.wait(timeout=cleanup_time())
+                            if cleanup_time() <= 0:
+                                failed = True
+                                raise
+                            time.sleep(min(RETRY_SECONDS, cleanup_time()))
             finally:
                 try:
-                    process.wait(timeout=1)
+                    process.wait(timeout=cleanup_time())
+                except subprocess.TimeoutExpired:
+                    # Report the cleanup timeout only if nothing failed before it.
+                    if not failed:
+                        raise
                 finally:
                     process.stdout.close()
                     process.stderr.close()

@@ -655,8 +655,11 @@ def test_dual_install_check_in_a_real_process_on_the_default_config_dir(tmp_path
 _DEEP_JSON = "[" * 100_000 + "]" * 100_000  # 200 KB — 1 MiB 상한 안
 
 
+@pytest.mark.parametrize("content", [_DEEP_JSON, "[]", '"text"', "1"], ids=["deep", "list", "string", "number"])
 @pytest.mark.parametrize("victim", ["installed_plugins", "user_settings", "project_settings"])
-def test_deeply_nested_settings_do_not_hide_other_warnings(tmp_path, monkeypatch, capsys, victim):
+def test_non_object_settings_do_not_hide_other_warnings(tmp_path, monkeypatch, capsys, victim, content):
+    """깊은 중첩은 Python 에 따라 디코더 오류(3.14 까지)이거나 평범한 리스트(3.15)다. 어느 쪽이든, 그리고
+    얕은 비객체여도 호출부는 그 파일만 건너뛰고 나머지 경고를 낸다."""
     _init_repo(tmp_path)
     _make_venv(tmp_path, "/old/path/former-location/.venv/bin/python")
     config = _claude_config(
@@ -667,11 +670,11 @@ def test_deeply_nested_settings_do_not_hide_other_warnings(tmp_path, monkeypatch
         "user_settings": config / "settings.json",
         "project_settings": tmp_path / ".claude" / "settings.json",
     }[victim]
-    target.write_text(_DEEP_JSON)
+    target.write_text(content)
     assert _run_with_config(tmp_path, monkeypatch, config) == 0
     msg = _warning(capsys.readouterr())
     assert "/old/path/former-location/.venv/bin/python" in msg  # 다른 경고가 살아 있다
-    assert "session-check 내부 오류" not in msg
+    assert "내부 오류" not in msg  # 전체도, 이중 설치 검사 하나도 예외로 빠지지 않는다
 
 
 def _module_without_main():
@@ -683,10 +686,19 @@ def _module_without_main():
     return mod
 
 
-def test_read_json_treats_deep_nesting_as_broken(tmp_path):
-    deep = tmp_path / "deep.json"
-    deep.write_text(_DEEP_JSON)
-    assert _module_without_main()._read_json(deep) is None
+def test_read_json_treats_decoder_recursion_error_as_broken(tmp_path, monkeypatch):
+    """디코더가 `RecursionError` 를 던지는 중첩 깊이는 Python 판마다 달라서(3.15 는 200 KB 중첩을 읽어 낸다)
+    입력으로 유도하지 않고 직접 던진다."""
+    path = tmp_path / "settings.json"
+    path.write_text("{}")
+    mod = _module_without_main()
+    assert mod._read_json(path) == {}
+
+    def too_deep(*_a, **_k):
+        raise RecursionError
+
+    monkeypatch.setattr(mod.json, "loads", too_deep)
+    assert mod._read_json(path) is None
 
 
 def test_dual_install_check_failure_is_isolated_and_named(tmp_path, monkeypatch):

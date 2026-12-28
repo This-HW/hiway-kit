@@ -133,9 +133,8 @@ to registering all five Claude Code hooks from `hooks/hooks.json`. Keep the gene
 manifest in marketplace builds. [0.177.4 measurement](specs/2026-12-14-release-audit/FX5-docs-followup.md)
 
 The generated Codex hook sets `additionalContextLimit: 0` (no trimming — Codex otherwise trims hook
-output above 2,500 tokens), so the kit's own injection budget gate is the only limit. Codex asks you
-to trust a hook once per handler-config hash, so it asks again whenever that config changes. (Both read
-from upstream source and checked on codex 0.154.0, 2026-09-11; not re-measured on 0.177.4.)
+output above 2,500 tokens), so the kit's own injection budget gate is the only limit (upstream source, checked
+on codex 0.154.0, 2026-09-11; not re-measured on 0.177.4).
 
 Test unpublished builds in a separate `CODEX_HOME` with a persistent local marketplace. Later installs
 use the configured marketplace source and can replace a preview build with that source's version.
@@ -173,8 +172,13 @@ including `.credentials.json`, `.env` and `.env.*`, are rejected before opening 
 
 ### Trusting and enabling Codex hooks
 
-Installing, discovering, trusting, enabling and executing a hook are separate states. Native approval
-must match the current plugin contents; updates can require approval again. A hook explicitly disabled
+Installing, discovering, trusting, enabling and executing a hook are separate states. From Codex 0.164.0,
+approval is tied to the contents of the whole plugin folder as well as the handler config: **after a kit
+update, which changes files the approval covers, Codex shows “Hooks need review” again and does not run the kit's hooks
+until you approve them.** Marketplace updates can arrive on their own, so the prompt may appear without an action
+of yours. Generated Python bytecode is left out of that check, so running the hooks does not undo an
+approval ([upstream source at 0.179.0](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/hooks/src/engine/plugin_trust.rs),
+the file is absent at 0.163.0 and present at 0.164.0; prompt observed on 0.179.0, 2026-12-22). A hook explicitly disabled
 in configuration stays disabled after trust approval. Do not infer rule injection from installation or
 trust alone. Depending on the CLI version and failure, unavailable trust may appear as a skipped hook
 or a hook-approval error.
@@ -262,6 +266,13 @@ Antigravity's own subagent tiers can still route tasks to different models; see
 [Per-task model routing](#per-task-model-routing-on-each-host).
 
 ## Cursor
+
+Cursor is now called **Grok Build** ([cursor.com](https://cursor.com/) says so and redirects its docs to
+docs.grok.com, read 2026-12-22). The kit keeps the name Cursor because the format it ships did not change: the docs
+still describe `.cursor-plugin/plugin.json`, now next to Agent Plugins with a `plugin.json` at the plugin root
+([plugins](https://docs.grok.com/build/agents-window/plugins)). The kit's own root `plugin.json` is the Antigravity
+manifest; the docs do not say which file wins when both exist, and that is unmeasured. The `grok` Terminal UI loads
+local plugins from its own folders, and the kit is untested there.
 
 The generated `plugins/common/.cursor-plugin/plugin.json` sets `skills` and an empty inline
 `hooks` config to replace default hook discovery. With no explicit `agents` or `rules` fields,
