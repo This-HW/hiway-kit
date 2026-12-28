@@ -62,7 +62,9 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _git(tmp_path, "init", "-q", "-b", "main", "--object-format=sha1")
     root = tmp_path / "plugins" / "common"
     files = {
-        ".claude-plugin/plugin.json": json.dumps({"name": "kit", "version": "1.0.0"}),
+        ".claude-plugin/plugin.json": json.dumps(
+            {"name": "kit", "version": "1.0.0", "description": mod.MANIFEST_DESCRIPTION[0]}
+        ),
         "hooks/hooks.json": '{"hooks": {}}',
         "hooks/session-start.py": "print('x')\n",
         "setup/session-check.py": "print('x')\n",
@@ -78,7 +80,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "skills/session-history/SKILL.md": "---\nname: session-history\ndescription: d\n---\n",
         "skills/harness-export/SKILL.md": "---\nname: harness-export\ndescription: d\n---\n",
         "agents/fix.md": AGENT,
-        "README.md": "# kit\n\nimplement-code runs in a worktree.\n",
+        "README.md": README,
         "evals/.gitignore": "*.json\n",
     }
     for rel, text in files.items():
@@ -90,6 +92,14 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+README = (
+    "# kit\n\nIntro.\n\n## Install\n\n```bash\n/plugin marketplace add o/r\n/plugin install kit@r\n```\n\n"
+    "Install from the repository marketplace for the full kit.\n\n"
+    "## Key Skills\n\nA selection below — 5 skills total, auto-discovered.\n\n"
+    "## Agents\n\nimplement-code runs in a worktree.\n\n"
+    "## Hooks (auto-registered in Claude Code)\n\n- **Stop** — lints edited files\n\n"
+    "## License\n\nMIT\n"
+)
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 AGENT = (
     "---\nname: fix\ndescription: |\n  fixes bugs\nmodel: sonnet\n"
@@ -156,6 +166,93 @@ def test_notes_on_documents_that_lean_on_removed_parts(repo: Path) -> None:
     assert "디렉토리판 — worktree 격리 없음" in c
     assert "디렉토리판" not in a
     assert "디렉토리판" not in readme  # 플러그인 README 는 본문에서 직접 설명한다
+
+
+def test_edition_does_not_send_users_to_another_install(repo: Path) -> None:
+    """디렉토리는 «have Claude or the user install another plugin» 을 사람 승인 사유로 본다(2026-12-28, v5.11.0 거부)."""
+    mod.main(["--write", "--repo", str(repo)])
+    for path in _files(repo, "directory"):
+        if path.startswith("plugins/common/") and path.endswith(".md"):
+            text = _git(repo, "show", f"directory:{path}")
+            assert not re.search(r"marketplace|plugin install|전체판|마켓플레이스|full kit", text), path
+
+
+def test_readme_describes_the_edition_it_ships_with(repo: Path) -> None:
+    """설치 절은 이 판의 설명으로, 이 판에 없는 훅 절은 없다는 설명으로 바뀐다. 나머지 절은 그대로다."""
+    mod.main(["--write", "--repo", str(repo)])
+    readme = _git(repo, "show", "directory:plugins/common/README.md")
+    heads = [line for line in readme.splitlines() if line.startswith("## ")]
+    assert heads == ["## This edition", "## Key Skills", "## Agents", "## What it runs", "## License"]
+    assert "no hooks" in readme and "`code-intel`" in readme
+    assert "lints edited files" not in readme
+    assert "5 skills total" not in readme and "auto-discovered" in readme
+    assert "implement-code runs in a worktree." in readme and readme.startswith("# kit\n\nIntro.")
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("## Install", "## Renamed"),
+        ("## Key Skills", "## Renamed"),
+        ("## Hooks (auto-registered in Claude Code)", "## Renamed"),
+        ("## License", "## Renamed"),
+        ("## Agents\n", "## Install\n"),  # 같은 제목이 둘
+        ("## License", "## Troubleshooting\n\nx\n\n## License"),  # 훅 절과 함께 지워질 새 절
+    ],
+)
+def test_changed_readme_sections_stop_the_build(repo: Path, old: str, new: str) -> None:
+    """절 이름·순서가 바뀌거나 사이에 새 절이 끼면 엉뚱하게 자르지 않고 멈춘다."""
+    path = repo / "plugins" / "common" / "README.md"
+    path.write_text(path.read_text().replace(old, new))
+    _commit_all(repo, "change sections")
+    _check_fails(repo, "README_SECTIONS")
+
+
+def test_changed_skill_count_sentence_stops_the_build(repo: Path) -> None:
+    path = repo / "plugins" / "common" / "README.md"
+    path.write_text(path.read_text().replace("5 skills total", "five skills"))
+    _commit_all(repo, "reword count")
+    _check_fails(repo, "_README_SKILL_COUNT_RE")
+
+
+def test_manifest_description_matches_the_edition(repo: Path) -> None:
+    """설명 한 줄만 바뀌고 나머지 매니페스트는 같다. 원문이 바뀌면 멈춘다."""
+    mod.main(["--write", "--repo", str(repo)])
+    before = json.loads(_git(repo, "show", f"main:{mod.MANIFEST}"))
+    after = json.loads(_git(repo, "show", f"directory:{mod.MANIFEST}"))
+    assert "hook" not in after["description"]
+    assert {**before, "description": after["description"]} == after
+
+    path = repo / mod.MANIFEST
+    path.write_text(json.dumps({**before, "description": "something else"}))
+    _commit_all(repo, "reword description")
+    _check_fails(repo, "MANIFEST_DESCRIPTION")
+
+
+@pytest.mark.parametrize(
+    ("rel", "body"),
+    [
+        ("skills/a/SKILL.md", "---\nname: a\ndescription: d\n---\n`/plugin install x@y` 를 실행한다.\n"),
+        ("rules/r.md", "claude plugin marketplace add o/r\n"),
+        ("evals/case.yaml", "note: 전체판을 쓴다\n"),
+        ("rules/r.md", "이 레포를 마켓플레이스로 설치한다\n"),
+        ("rules/r.md", "Install from the repository marketplace.\n"),
+        ("rules/r.md", "Get the full kit.\n"),
+        ("rules/r.md", "npx skills add o/r\n"),
+        ("rules/r.md", "codex plugin add x\n"),
+    ],
+)
+def test_new_install_steering_fails(repo: Path, rel: str, body: str) -> None:
+    (repo / "plugins" / "common" / rel).write_text(body)
+    _commit_all(repo, "steer")
+    _check_fails(repo, rf"다른 설치.*{re.escape(rel)}:\d+ «")
+
+
+def test_ordinary_wording_is_not_steering(repo: Path) -> None:
+    body = "전체판정은 PASS 다. The plugin adds a rule. 마켓플레이스 설치·훅 신뢰 승인 후에만 돈다.\n"
+    (repo / "plugins" / "common" / "rules" / "r.md").write_text(body)
+    _commit_all(repo, "ordinary")
+    assert mod.main(["--check", "--repo", str(repo)]) == 0
 
 
 def test_strip_keys_only_touches_top_frontmatter() -> None:
@@ -371,7 +468,14 @@ def test_submodule_fails_with_a_message(repo: Path) -> None:
 def test_manifest_hooks_field_fails(repo: Path) -> None:
     manifest = repo / "plugins/common/.claude-plugin/plugin.json"
     manifest.write_text(
-        json.dumps({"name": "kit", "version": "1.0.0", "hooks": "./hooks/other.json"})
+        json.dumps(
+            {
+                "name": "kit",
+                "version": "1.0.0",
+                "description": mod.MANIFEST_DESCRIPTION[0],
+                "hooks": "./hooks/other.json",
+            }
+        )
     )
     _commit_all(repo, "inline hooks")
     _check_fails(repo, "hooks 필드")
@@ -381,22 +485,25 @@ def test_fixture_tree_golden(repo: Path) -> None:
     """픽스처에서 제외 경로·frontmatter·머리말 변환의 전체 결과를 고정한다."""
     source = _git(repo, "rev-parse", "HEAD")
     tree = mod.derive_tree(repo, source)
-    assert tree == "a6fa60585fba1a326650c63b5cec8f48db0eea9f", (
+    assert tree == "ff7f1dac9325d79faa1d1995835c01901628c375", (
         f"디렉토리판 픽스처 트리가 바뀌었다. {GOLDEN_UPDATE_GUIDANCE}"
     )
 
 
 def test_real_repo_plugin_tree_oracle() -> None:
-    """실제 원본 커밋에서 심사 중인 v5.9.1의 플러그인 트리를 재현한다."""
-    source = "ab468bf3ff576ac349f1af1de6d21009626d3faa"
+    """실제 원본 커밋(v5.11.0)에 지금의 변환을 적용한 플러그인 트리를 고정한다.
+
+    12-28 에 게시됐다가 거부된 v5.11.0 디렉토리판(`c57bda9`)과는 다르다 — 그 뒤에 변환을 바꿨다.
+    """
+    source = "cb798e9457774fca9fa801a0bac2a14a0184a5ba"
     assert mod._rev(REPO_ROOT, source) == source, (
         f"Directory oracle source commit {source} is missing. "
         "Fetch history containing this commit (CI uses fetch-depth: 0)."
     )
     tree = mod.derive_tree(REPO_ROOT, source)
     plugin_tree = _git(REPO_ROOT, "rev-parse", f"{tree}:plugins/common")
-    assert plugin_tree == "364f51e6d4ef8ba952ae91301a935a3d5e70689c", (
-        f"실레포 오라클이 v5.9.1의 플러그인 트리와 다르다. {GOLDEN_UPDATE_GUIDANCE}"
+    assert plugin_tree == "832d2c74f218f7b8b38a031178a6e5475c1afa4d", (
+        f"v5.11.0 원본에서 만든 디렉토리판 트리가 기대와 다르다. {GOLDEN_UPDATE_GUIDANCE}"
     )
 
 

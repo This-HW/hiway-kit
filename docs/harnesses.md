@@ -1,6 +1,6 @@
 ---
 status: current
-as_of: 2026-12-02
+as_of: 2026-12-28
 ---
 
 # hiway-kit on other harnesses — install details
@@ -97,12 +97,12 @@ enabled (above) was not re-measured.
 
 Two install paths deliver **different things** — pick deliberately:
 
-| | Marketplace install (below) | OpenAI directory ZIP |
+| | Marketplace install (below) | [OpenAI plugin directory](https://chatgpt.com/plugins/plugins_6abc67995c388191977668e2923ed962) |
 | --- | --- | --- |
 | Skills | all | all (same bytes) |
 | Hooks | `session-start` + `auto-format` (after trust) | **none** — the portal rejects plugins containing hooks, so the ZIP drops `hooks/` |
 | How norms arrive | `SessionStart` injection; `AGENTS.md` fallback | **only** `AGENTS.md` — run `/harness-export` in your project, or nothing is injected (measured 2026-10-05, n=1) |
-| Status | works today | see the channel table in [`docs/marketplace-submission.md`](marketplace-submission.md) |
+| Status | works today | listed since 2026-12-28; installing from it is not measured yet. Current version: the channel table in [`docs/marketplace-submission.md`](marketplace-submission.md) |
 
 ```bash
 # Add this repo as a plugin marketplace, straight from GitHub (measured codex-cli 0.160.1, 2026-10-19)

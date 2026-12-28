@@ -29,7 +29,16 @@ session-history·harness-export — 남기면 설치되는데 돌지 않는 약�
 말한다. 격리 없이 그대로 따르면 사용자 브랜치에 커밋하고, 도구를 찾다 다른 설치(옛 캐시)의 도구를 집는다.
 그래서 디렉토리판에서만(`main` 본문은 그대로 — 행동 eval 기준선 불변) 해당 문서의 frontmatter 바로
 뒤에 머리말을 넣는다: 격리를 지운 에이전트와 그들을 부르는 문서에는 `ISOLATION_NOTE`, 뺀 경로를
-가리키는 문서에는 `MISSING_PATHS_NOTE`.
+가리키는 문서에는 `MISSING_PATHS_NOTE`. 플러그인 README 는 머리말 대신 설치·훅 절을 바꾼다(`README_SECTIONS`).
+
+### 2026-12-28 — 다른 설치로 보내는 문구를 뺀다 (5.11.0)
+
+v5.11.0(`c57bda9`)은 형식 검사와 보안 스캔을 통과했지만 `AUTO_REFUSED` 로 거부됐다: *"This plugin does something
+that needs a person's approval. For example, … have Claude or the user install another plugin … Remove that
+behavior and push the change."* 포털은 어느 파일인지 말하지 않는다. 나열된 예와 맞는 것은 우리가 쓴 머리말
+(*전체판을 안내한다*)과 README 의 직접 마켓플레이스 설치 안내였다 — **추론이다**, 다음 판정으로 확인한다.
+통과했던 5.5.1 은 README 에만 설치 안내가 있었고, Claude 가 읽는 문서 17개의 머리말은 5.9.1 부터 들어갔다.
+매니페스트 설명도 이 판에 없는 훅을 내세우지 않게 바꾼다(`MANIFEST_DESCRIPTION`).
 
 Verified 조직이 되면(도메인 증명 진행 중) 이 축소는 필요 없다 — 그때 `EXCLUDED`·`STRIP_FRONTMATTER`
 를 되돌린다.
@@ -56,7 +65,7 @@ push 는 하지 않는다 — 호출자 몫. `--check` 도 바꾼 문서의 blob
 Codex·Cursor 매니페스트는 디렉토리가 읽지 않는다), (2) 디렉토리가 받지 않는 파일(허용 형식 밖 · 심링크·
 실행 비트 · `#!` 시작 · NUL · 비 UTF-8 · 깨진 JSON · 형식과 다른 이미지 — YAML 은 구조를 풀지 않는다),
 (3) 지운 키(지우는 코드와 **다른** 바이트 검색으로 본다), (4) 머리말이 있어야 하는데 없는 문서,
-(5) `DEGRADES_WITHOUT_REMOVED` 밖에서 뺀 경로·스킬을 가리키는 문서가 남지 않았는지를 확인하고, 하나라도
+(5) `DEGRADES_WITHOUT_REMOVED` 밖에서 뺀 경로·스킬을 가리키는 문서, (6) 다른 설치로 보내는 문구가 남지 않았는지를 확인하고, 하나라도
 어긋나면 exit 1.** 뺄 경로가 원본에 없으면 이름이 바뀐 것이다 — 아무것도 빼지 않은 트리를 디렉토리판이라
 부르지 않는다. (2)·(5)는 **제외 방식**이다: `hooks/`·`setup/`·`tools/` **밖**의 새 스크립트는 (2)가,
 그 안의 새 도구를 부르는 새 스킬·문서는 (5)가 red 로 만들어, 디렉토리판에서 뺄지(`EXCLUDED`) 머리말을 달고
@@ -145,14 +154,56 @@ ISOLATION_NOTE = (
     "(implement-code·fix-bugs·write-tests·sync-docs)가 격리 worktree 가 아니라 **사용자의 작업 트리**에서"
     " 돈다. 아래의 worktree 절차(격리 트리에서 커밋하고 돌아오기)는 적용되지 않는다 — 그 에이전트는"
     " **커밋하지 말고** 바꾼 파일과 요약만 반환하고, 커밋·병합은 호출자가 한다. 같은 트리를 함께 고치지"
-    " 않도록 그 에이전트들은 **병렬이 아니라 순차로** 부른다. 격리가 필요하면 전체판(이 레포를"
-    " 마켓플레이스로 설치)을 쓴다.\n"
+    " 않도록 그 에이전트들은 **병렬이 아니라 순차로** 부른다.\n"
 )
 MISSING_PATHS_NOTE = (
     "> **디렉토리판 — 훅·도구 없음.** 이 설치에는 킷의 `hooks/`·`setup/`·`tools/` 와 `code-intel`·"
     "`session-history`·`harness-export` 스킬이 없다. 아래에서 그 파일을 실행하거나 켜라는 단계, 그 스킬을"
     " 쓰라는 단계는 **건너뛰고**(없음으로 처리), 다른 설치나 플러그인 캐시에서 같은 이름의 파일을 찾아 쓰지"
-    " 않는다 — 버전이 다른 도구다. 그 기능이 필요하면 전체판(이 레포를 마켓플레이스로 설치)을 안내한다.\n"
+    " 않는다 — 버전이 다른 도구다. 그 기능을 요청받으면 이 설치에는 없다고 알린다.\n"
+)
+
+#: 플러그인 README 에서 디렉토리판에 맞게 바꾸는 절: (시작 제목 줄의 앞부분, 다음 절 제목, 새 내용).
+#: `main` 의 README 는 두 설치 경로와 훅을 설명한다 — 디렉토리판에는 훅이 없고, 이미 설치한 사람이 읽는다.
+README_SECTIONS = (
+    (
+        "## Install",
+        "## Key Skills",
+        "## This edition\n\n"
+        "This is the edition for Anthropic's directory. It ships skills, agents and rule files. It has no hooks,\n"
+        "no Python tools and no `code-intel`, `session-history` or `harness-export` skill, which need those tools.\n"
+        "Nothing loads the rule files automatically.\n\n"
+        "The four agents that edit code and docs (`implement-code`, `fix-bugs`, `write-tests`, `sync-docs`) work\n"
+        "in your working tree, return their changes without committing and run one at a time. `git-workflow` runs\n"
+        "the git operations you ask for, including commits. Most pages that rely on a missing part say so at the top.\n\n",
+    ),
+    (
+        "## Hooks",
+        "## License",
+        "## What it runs\n\n"
+        "This edition registers no hooks and ships no scripts and no MCP server. Its skills and agents use the\n"
+        "tools Claude Code already has, for example to run your project's own tests and linters, under your\n"
+        "permission settings. The publisher receives no data from it.\n\n",
+    ),
+)
+_README_SKILL_COUNT_RE = re.compile(r"A selection below — \d+ skills total, auto-discovered")
+
+#: 다른 설치로 보내는 문구 — 디렉토리는 *"have Claude or the user install another plugin"* 을 사람 승인 사유로
+#: 본다(v5.11.0 `c57bda9` 거부, 2026-12-28, `AUTO_REFUSED`). 본문·매니페스트·평가 자료 전부에서 찾는다.
+#: 아는 표현만 잡는다 — 다르게 쓴 안내는 통과한다. Codex 설치 상태를 설명할 뿐인 문장(child-session 의
+#: *마켓플레이스 설치·훅 신뢰 승인 후*)은 설치를 시키지 않으므로 대상이 아니다.
+_STEERING_RE = re.compile(
+    r"plugins? (?:marketplace )?add\b|plugins? install\b|skills add\b|\bfull kit\b"
+    r"|(?:repository|direct) marketplace|전체판(?![정단])|마켓플레이스(?:로|에서) 설치",
+    re.IGNORECASE,
+)
+
+#: 매니페스트 설명 — `main` 의 문장은 이 판에 없는 훅을 내세운다. 정확히 일치할 때만 바꾸고 아니면 멈춘다.
+MANIFEST_DESCRIPTION = (
+    "Turn any task into production-ready code. Rules and skills work on any coding harness; specialized agents"
+    " and automatic hook enforcement are a Claude Code deepening feature.",
+    "Turn any task into production-ready code with skills and specialized agents for planning, implementation,"
+    " review and testing.",
 )
 
 #: 뺀 경로·스킬을 가리키지만 머리말을 달고 남겨도 되는 문서(플러그인 폴더 기준). 각각 그 단계를 건너뛰어도
@@ -200,6 +251,39 @@ def _decode(repo: Path, sha: str, path: str) -> str:
         sys.exit(f"[directory-branch] ✗ UTF-8 이 아니다 — 디렉토리는 받지 않는다: {path}")
 
 
+def _directory_readme(text: str) -> str:
+    """플러그인 README 의 설치·훅 절을 디렉토리판 설명으로 바꾼다. 절 이름이 바뀌었으면 멈춘다."""
+    for start, following, body in README_SECTIONS:
+        begins = [m.start() for m in re.finditer(rf"(?m)^{re.escape(start)}\b", text)]
+        ends = [m.start() for m in re.finditer(rf"(?m)^{re.escape(following)}\b", text)]
+        # 사이에 새 절이 끼면 함께 지워진다 — 바로 다음 `## ` 제목이 `following` 이어야 한다.
+        following_heading = re.search(r"(?m)^## ", text[begins[0] + 1 :]) if len(begins) == 1 else None
+        if (
+            following_heading is None
+            or len(ends) != 1
+            or begins[0] + 1 + following_heading.start() != ends[0]
+        ):
+            sys.exit(
+                f"[directory-branch] ✗ README.md 에서 «{start}» 바로 다음이 «{following}» 인 절을 찾지 못했다"
+                " — 제목이나 순서가 바뀌었으면 README_SECTIONS 를 고쳐라"
+            )
+        text = text[: begins[0]] + body + text[ends[0] :]
+    text, count = _README_SKILL_COUNT_RE.subn("A selection below, auto-discovered", text)
+    if count != 1:
+        sys.exit("[directory-branch] ✗ README.md 의 스킬 개수 문장을 찾지 못했다 — _README_SKILL_COUNT_RE 를 고쳐라")
+    return text
+
+
+def _directory_manifest(text: str) -> str:
+    """매니페스트 설명을 디렉토리판에 맞게 바꾼다. 나머지 바이트는 그대로 둔다."""
+    old, new = (json.dumps(value, ensure_ascii=False) for value in MANIFEST_DESCRIPTION)
+    if text.count(old) != 1:
+        sys.exit(
+            f"[directory-branch] ✗ {MANIFEST} 의 description 이 예상과 다르다 — MANIFEST_DESCRIPTION 을 고쳐라"
+        )
+    return text.replace(old, new)
+
+
 def _transform(rel: str, text: str) -> str:
     """디렉토리판 문서 변환 — 키 지우기 + 머리말. `rel` 은 플러그인 폴더 기준 경로."""
     new = text
@@ -208,7 +292,7 @@ def _transform(rel: str, text: str) -> str:
             new = _strip_keys(new, keys, rel, label=_LOG_LABEL)
     stripped_here = new != text
     if rel == "README.md":
-        return new  # 플러그인 README 는 디렉토리판을 본문에서 직접 설명한다
+        return _directory_readme(new)  # 머리말 대신 본문을 디렉토리판에 맞게 바꾼다
     body = new
     if stripped_here or _ISOLATED_AGENT_RE.search(body):
         new = _with_note(new, ISOLATION_NOTE, rel, label=_LOG_LABEL)
@@ -249,11 +333,11 @@ def derive_tree(repo: Path, source: str) -> str:
         for mode, sha, path in _entries(
             _git_bytes(repo, "ls-files", "-s", "-z", "--", PLUGIN_ROOT, env=env, label=_LOG_LABEL)
         ):
-            if not path.endswith(".md"):
+            if path != MANIFEST and not path.endswith(".md"):
                 continue
             rel = path[len(PLUGIN_ROOT) + 1 :]
             text = _decode(repo, sha, path)
-            new = _transform(rel, text)
+            new = _directory_manifest(text) if path == MANIFEST else _transform(rel, text)
             if new != text:
                 new_sha = _git_bytes(
                     repo, "hash-object", "-w", "--stdin", data=new.encode("utf-8"), label=_LOG_LABEL
@@ -295,6 +379,7 @@ def _assert_directory_safe(repo: Path, tree: str) -> None:
     leftover_keys: list[str] = []
     unnoted: list[str] = []
     unlisted: list[str] = []
+    steering: list[str] = []
     entries = _entries(
         _git_bytes(repo, "ls-tree", "-r", "-z", tree, "--", PLUGIN_ROOT, label=_LOG_LABEL)
     )
@@ -312,6 +397,12 @@ def _assert_directory_safe(repo: Path, tree: str) -> None:
         if mode != "100644" or not _content_ok(name, ext, data):  # 심링크(120000)·실행 비트(100755)도
             bad.append(rel)
             continue
+        if ext in TEXT_EXTENSIONS:
+            body = data.decode("utf-8")
+            steering += [
+                f"{rel}:{body.count(chr(10), 0, hit.start()) + 1} «{hit.group()}»"
+                for hit in _STEERING_RE.finditer(body)
+            ]
         if ext != ".md":
             continue
         text = data.decode("utf-8")
@@ -327,7 +418,7 @@ def _assert_directory_safe(repo: Path, tree: str) -> None:
                         if re.search(rf"(?m)^\s*[\"']?{re.escape(key)}[\"']?\s*:", block):
                             leftover_keys.append(f"{rel}: {key}")
         if rel == "README.md":
-            continue  # 플러그인 README 는 디렉토리판을 본문에서 직접 설명한다
+            continue  # README_SECTIONS 가 본문에서 직접 설명한다
         if _MISSING_PATH_RE.search(text):
             if rel not in DEGRADES_WITHOUT_REMOVED:
                 unlisted.append(rel)
@@ -351,6 +442,11 @@ def _assert_directory_safe(repo: Path, tree: str) -> None:
     if unnoted:
         sys.exit(
             "[directory-branch] ✗ 머리말이 있어야 하는데 없는 문서: " + ", ".join(sorted(set(unnoted)))
+        )
+    if steering:
+        sys.exit(
+            "[directory-branch] ✗ 다른 설치로 보내는 문구가 남았다 — 디렉토리가 사람 승인 사유로 거부한다: "
+            + ", ".join(steering)
         )
     raw = _git(repo, "cat-file", "-p", f"{tree}:{MANIFEST}", label=_LOG_LABEL)
     try:

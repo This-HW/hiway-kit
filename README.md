@@ -51,13 +51,13 @@ or `hiway-kit@hiway-kit` — with `Status: ✔ enabled` (Claude Code 2.1.346).
 
 Path A is the reviewed listing. **Today it serves 5.5.1, which still has the hooks and Python tools**
 (installed on a clean Claude Code 2.1.346 config, 2026-12-14). **From 5.9.1 the version sent there is
-a reduced edition**, and path A switches to it once one is accepted (5.9.1 was not): Anthropic's
+a reduced edition**, and path A switches to it once one is accepted (5.9.1 and 5.11.0 were not): Anthropic's
 directory accepts command hooks, script files and some agent frontmatter keys only from Verified
 organizations, and this kit's publisher is not one yet. That edition has the skills and agents; the
 rule files ship too, but without hooks nothing loads them. It has no Python tools and no
 `code-intel`, `session-history` or `harness-export` (they need those tools), and agents run without
-worktree isolation — file-changing agents return their changes without committing and run one at a
-time. Pages that call a missing tool or rely on isolation say so at the top. For the full kit on
+worktree isolation — the four agents that edit code and docs return their changes without committing
+and run one at a time. Most pages that rely on a missing part say so at the top. For the full kit on
 every version, use path B. Path B and the
 5.5.1 path A were verified on a clean Claude Code config (no claude.ai sign-in) on 2026-10-05. The listing does not yet show up in claude.ai's web directory search; the install
 command above works regardless.
@@ -347,8 +347,9 @@ written up in Korean in [docs/concepts.ko.md](docs/concepts.ko.md). Contributor 
 
 ## Security
 
-The only official install sources are Anthropic's plugin directory and this repository
-(`github.com/This-HW/hiway-kit`); every other install path in this README pulls from this repository.
+The only official install sources are Anthropic's plugin directory, the
+[OpenAI plugin directory listing](https://chatgpt.com/plugins/plugins_6abc67995c388191977668e2923ed962) (skills only)
+and this repository (`github.com/This-HW/hiway-kit`); every other install path in this README pulls from this repository.
 Report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
 
 What the hooks do in a Claude Code session (install path B):
