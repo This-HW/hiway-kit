@@ -33,6 +33,8 @@ def _isolate_tmp_files(tmp_path, monkeypatch):
     monkeypatch.setattr(_mod, "RETRY_COUNTER", fake_counter)
     # main() 이 호출 예산의 시작점을 모듈 전역에 쓴다 — 테스트 사이에 새지 않게 되돌린다.
     monkeypatch.setattr(_mod, "_DEADLINE", None, raising=False)
+    # 테스트는 PROJECT_ROOT 를 임시 git 레포로 바꾼다 — 러너의 cwd 가 git 밖이어도 git 을 묻게 한다.
+    monkeypatch.setattr(_mod, "_IN_GIT_WORKTREE", True, raising=False)
 
 
 def _extract_json(output: str) -> dict:
@@ -774,10 +776,11 @@ def test_get_modified_py_files_excludes_eval_fixtures(monkeypatch):
             self.stdout = out
             self.returncode = 0
 
+    # git 은 `-z` 로 불린다 — 경로는 NUL 로 나뉜 바이트다.
     outputs = {
-        "diff": "evals/run.py\n",
-        "cached": "",
-        "ls-files": "evals/scenarios/fix-bugs/off-by-one/fixture/test_math.py\nplugins/common/hooks/new.py\n",
+        "diff": b"evals/run.py\0",
+        "cached": b"",
+        "ls-files": b"evals/scenarios/fix-bugs/off-by-one/fixture/test_math.py\0plugins/common/hooks/new.py\0",
     }
 
     def fake_run(cmd, **kw):
@@ -1084,3 +1087,139 @@ def test_lint_honors_project_ruff_exclude(tmp_path, monkeypatch):
     _mod.auto_fix_lint([str(f)])
     ruff_calls = [c for c in seen if c[0] == "ruff"]
     assert ruff_calls and all("--force-exclude" in c for c in ruff_calls), ruff_calls
+
+
+# ── release-1214 FX1: 비ASCII 경로·부분 문자열 판정·비정규 파일 (C-1·C-4·C-8) ──
+_NON_ASCII_TEST = "test_한글.py"
+
+
+def test_modified_py_files_include_non_ascii_names(tmp_path, monkeypatch):
+    """git 기본 core.quotePath=true 는 0x80 이상 바이트가 든 경로를 `"test_\\355..."` 로
+    감싼다. 그대로 쓰면 `.endswith(".py")` 가 거짓이라 그 파일이 검증에서 빠진다(C-1)."""
+    g = _git_init(tmp_path)
+    monkeypatch.setattr(_mod, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "tracked_한글.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "staged_é.py").write_text("y = 1\n", encoding="utf-8")
+    g("add", "tracked_한글.py")
+    g("commit", "-m", "add")
+    (tmp_path / "tracked_한글.py").write_text("x = 2\n", encoding="utf-8")  # tracked 수정
+    g("add", "staged_é.py")  # staged
+    (tmp_path / _NON_ASCII_TEST).write_text("def test_x():\n    assert False\n", encoding="utf-8")
+    files = set(_mod.get_modified_py_files())
+    assert files == {"tracked_한글.py", "staged_é.py", _NON_ASCII_TEST}, files
+    assert _mod._real(_NON_ASCII_TEST) in _mod._untracked_py_files()
+
+
+def test_non_ascii_failing_test_blocks_stop(tmp_path, monkeypatch):
+    """C-1 의 사용자 관측 증상: 이름에 한글이 든 실패 테스트가 있으면 차단돼야 한다."""
+    _git_init(tmp_path)
+    monkeypatch.setattr(_mod, "PROJECT_ROOT", tmp_path)
+    (tmp_path / _NON_ASCII_TEST).write_text("def test_x():\n    assert False\n", encoding="utf-8")
+    passed, _ = _mod.check_tests(_mod.get_modified_py_files())
+    assert passed is False
+
+
+def test_fingerprint_tracks_non_ascii_py_content(tmp_path, monkeypatch):
+    """C-8: 지문이 C-1 과 같은 목록을 쓰므로 비ASCII .py 내용 변경도 지문에 반영돼야 한다."""
+    _git_init(tmp_path)
+    monkeypatch.setattr(_mod, "PROJECT_ROOT", tmp_path)
+    f = tmp_path / "모듈.py"
+    f.write_text("x = 1\n", encoding="utf-8")
+    h1 = _mod._worktree_state_hash()
+    f.write_text("x = 2\n", encoding="utf-8")
+    assert h1 and h1 != _mod._worktree_state_hash()
+
+
+def test_pytest_missing_marker_inside_failure_output_still_blocks(tmp_path, monkeypatch):
+    """실패한 테스트의 출력에 `No module named pytest` 라는 글자가 있어도 실패다(C-4)."""
+    _git_init(tmp_path)
+    monkeypatch.setattr(_mod, "PROJECT_ROOT", tmp_path)
+    t = tmp_path / "test_msg.py"
+    t.write_text('def test_x():\n    assert False, "No module named pytest"\n', encoding="utf-8")
+    passed, out = _mod.check_tests([str(t)])
+    assert passed is False, out
+
+
+def test_pytest_really_missing_is_skipped(tmp_path, monkeypatch, capsys):
+    """진짜 미설치(`<python>: No module named pytest`, rc 1, stdout 없음)는 여전히 스킵이다(#332)."""
+    t = tmp_path / "test_a.py"
+    t.write_text("def test_x():\n    assert True\n", encoding="utf-8")
+
+    class _Missing:
+        returncode = 1
+        stdout = ""
+        stderr = "/usr/bin/python3: No module named pytest\n"
+
+    monkeypatch.setattr(_mod.subprocess, "run", lambda *a, **k: _Missing())
+    assert _mod.check_tests([str(t)]) == (True, "")
+    assert "pytest not installed" in capsys.readouterr().err
+
+
+def test_fingerprint_does_not_read_non_regular_py(tmp_path, monkeypatch):
+    """`zero.py -> /dev/zero` 같은 비정규 파일을 지문 계산에서 통째로 읽으면 Stop 훅이 메모리를
+    끝없이 쓴다(session-start C-2 와 같은 클래스). 정규 파일만 읽고 나머지는 표식으로 지문에 넣는다."""
+    import os as _os
+
+    if not _os.path.exists("/dev/zero"):
+        pytest.skip("no /dev/zero")
+    _git_init(tmp_path)
+    monkeypatch.setattr(_mod, "PROJECT_ROOT", tmp_path)
+    (tmp_path / "zero.py").symlink_to("/dev/zero")
+    (tmp_path / "ok.py").write_text("x = 1\n", encoding="utf-8")
+    read = []
+    real_read_bytes = _mod.Path.read_bytes
+
+    def _spy(self):
+        read.append(self.name)
+        if self.name == "zero.py":
+            raise AssertionError("비정규 파일을 읽었다")
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(_mod.Path, "read_bytes", _spy)
+    assert _mod._worktree_state_hash()
+    assert read == ["ok.py"], read
+
+
+def test_resolve_paths_drops_non_regular_files(tmp_path, monkeypatch):
+    """lint·fix·pytest 는 `_resolve_paths` 를 거친다 — FIFO·장치 파일은 거기서 빠져야 ruff/pytest 가
+    그것을 열다 멈추거나 끝없이 읽지 않는다."""
+    import os as _os
+
+    monkeypatch.setattr(_mod, "PROJECT_ROOT", tmp_path)
+    fifo = tmp_path / "test_fifo.py"
+    _os.mkfifo(fifo)
+    ok = tmp_path / "test_ok.py"
+    ok.write_text("", encoding="utf-8")
+    assert _mod._resolve_paths(["test_fifo.py", "test_ok.py"]) == [str(ok)]
+
+
+# ── release-1214 FX1 추가 범위: A5(transcript_path 타입) · H W2(git 밖 조기 반환) ──
+def test_non_string_transcript_path_is_ignored_not_unexpected(tmp_path, monkeypatch, capsys):
+    """`transcript_path` 가 list 면 타입 검사 없이 `Path()` 에서 TypeError 가 나 최상위 catch 의
+    «unexpected error» 로 떨어졌다(A5). fail-open 은 같지만 진단이 틀린다 — 없는 것처럼 무시한다."""
+    monkeypatch.setattr(_mod, "get_modified_py_files", lambda: ["a.py"])
+    for bad in (["a"], {"p": 1}, 3):
+        assert _mod._scan_transcript({"transcript_path": bad}) is None
+    monkeypatch.setattr(_mod.sys, "stdin", __import__("io").StringIO('{"transcript_path": ["a"]}'))
+    monkeypatch.setattr(_mod, "check_lint", lambda files: (True, ""))
+    monkeypatch.setattr(_mod, "check_tests", lambda files: (True, ""))
+    with pytest.raises(SystemExit) as exc:
+        _mod.entry()
+    assert exc.value.code == 0
+    assert "unexpected error" not in capsys.readouterr().err
+
+
+def test_outside_git_skips_git_queries(monkeypatch):
+    """git 작업 트리가 아니면(시작 시 `rev-parse --show-toplevel` 실패) 나머지 git 호출 3회는 전부
+    실패해 빈 목록이 된다 — 띄우지 않고 바로 빈 목록을 돌려준다(H-hook-cost W2, 동작 동일)."""
+    monkeypatch.setattr(_mod, "_IN_GIT_WORKTREE", False)
+    calls = []  # 예외로 막으면 호출부의 fail-open except 가 삼킨다 — 호출 자체를 센다
+
+    def _record(cmd, **kw):
+        calls.append(cmd)
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(_mod.subprocess, "run", _record)
+    assert _mod.get_modified_py_files() == []
+    assert _mod._untracked_py_files() == set()
+    assert calls == []

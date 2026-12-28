@@ -46,8 +46,25 @@ OPT_MIGRATE=false
 OPT_UNINSTALL=false
 OPT_DRY_RUN=false
 
+_usage() {
+    cat <<'USAGE'
+사용: ./setup.sh [옵션]
+
+옵션 없이 실행하면 Claude Code 플러그인(hiway-kit@hiway-kit, user 범위)을 설치하고, 현재 git 레포에
+pre-commit 을 넣는다. 전역 git 템플릿·Codex 플러그인은 대화형일 때만 묻고 나서 설치한다.
+
+  --force       셋업 상태를 지우고 모든 단계를 다시 실행한다
+  --status      기록된 셋업 상태를 출력하고 끝낸다
+  --migrate     현재 프로젝트 .claude/{agents,skills} 중 플러그인과 이름이 겹치는 항목을 옮긴다
+  --uninstall   setup.sh 가 쓴 것만, 쓴 그대로일 때만 되돌린다(플러그인 제거는 명령만 안내)
+  --dry-run     --uninstall 과 함께: 무엇을 할지 출력만 한다
+  -h, --help    이 도움말을 출력하고 끝낸다(아무것도 바꾸지 않는다)
+USAGE
+}
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        -h|--help)   _usage; exit 0;;
         --force)     OPT_FORCE=true; shift;;
         --status)    OPT_STATUS=true; shift;;
         --migrate)   OPT_MIGRATE=true; shift;;
@@ -284,9 +301,36 @@ _check_version "ruff" "0.4.0" || true
 _check_version "gitleaks" "8.18.0" || true
 
 # 1. Plugin 설치 (common 필수)
+_marketplace_registered() {
+    claude plugin marketplace list --json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    marketplaces = json.load(sys.stdin)
+except ValueError:
+    sys.exit(1)
+sys.exit(not (isinstance(marketplaces, list) and any(
+    isinstance(entry, dict) and entry.get("name") == "hiway-kit" for entry in marketplaces
+)))
+' 2>/dev/null
+}
+
 echo "[1/3] Plugin 설치..."
 if ! _step_done "plugin-common"; then
-    claude plugin marketplace add This-HW/hiway-kit 2>/dev/null || true
+    # 선언 충돌은 같은 이름이 등록 목록에도 있을 때 기존 출처를 쓴다고 안내한다.
+    # CLI 원문에는 로컬 경로와 계정이 들어갈 수 있으므로 확인 명령을 제공한다.
+    MP_RC=0
+    MP_OUT="$(claude plugin marketplace add This-HW/hiway-kit 2>&1)" || MP_RC=$?
+    if [ "$MP_RC" -ne 0 ]; then
+        if [[ "$MP_OUT" == *'Cannot add marketplace "hiway-kit"'*extraKnownMarketplaces* ]] &&
+            _marketplace_registered; then
+            echo "  ℹ hiway-kit 마켓이 다른 출처 표기로 이미 선언돼 있어 그 출처로 설치합니다"
+            echo "    (확인: claude plugin marketplace list)"
+        else
+            echo "  ⚠ marketplace add 실패 (rc=$MP_RC)" >&2
+            echo "    등록 상태 확인: claude plugin marketplace list" >&2
+            echo "    상세 진단: claude plugin marketplace add This-HW/hiway-kit" >&2
+        fi
+    fi
     claude plugin install hiway-kit@hiway-kit --scope user
     _mark_done "plugin-common"
 fi

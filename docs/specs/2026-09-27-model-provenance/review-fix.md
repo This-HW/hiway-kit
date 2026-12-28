@@ -10,11 +10,11 @@ H1·M5·L5, 보안 스캔 C/H/M 0. 리뷰 원문 요지는 각 브리프에 ATK 
 
 ## 가장 큰 발견 — 스킬 frontmatter `effort` 가 세션 effort 를 덮어쓴다 `[confirmed]`
 
-- 관측: W-045 워커 3명(및 이전 워커 14명) 모두 `--effort high` 로 떴는데 `child-session` 스킬 로드 직후부터 세션 끝까지
-  `effort: medium` (child-session frontmatter 값). 전환 시점에 `command_permissions` 첨부가 `model: claude-sonnet-5` 를 싣는다.
+- 관측: W-045 워커 전원과 앞서 관측한 워커에서 `child-session` 로드 직후 effort 가 스킬 선언값인
+  `effort: medium` 으로 바뀌어 세션 끝까지 유지됐다. 전환 시점의 `command_permissions` 첨부에는 모델 필드가 실렸다(당시 스킬 선언은 `model: sonnet`).
 - **양성 대조(2026-09-27, 컨트롤 실행)**: 같은 프롬프트·`--model opus --effort high` 로 (A) 스킬 없이 → 3턴 모두 high,
   (B) `hiway-kit:child-session` 로드 → 로드 턴 high, 이후 전부 **medium**. 모델은 두 쪽 모두 `claude-opus-5-5` 유지
-  (frontmatter `model` 은 메인 스레드에 적용되지 않음). 재현 디렉토리 `/private/tmp/effprobe-1790451869/{a,b}`.
+  (frontmatter `model` 은 메인 스레드에 적용되지 않음).
 - 함의: 킷 스킬 19종 중 17종이 `effort:` 를 선언한다 — `/test`(medium)는 세션을 조용히 낮추고 `/plan-task`(max)는 세션
   끝까지 max 로 올린다. "모델·effort 는 사용자/호스트 설정의 몫"(control-loop) 원칙과 정면 충돌.
 - **결정(컨트롤)**: 모든 스킬 frontmatter 에서 `model`·`effort` 를 제거하고 게이트로 고정한다. 에이전트 frontmatter 는

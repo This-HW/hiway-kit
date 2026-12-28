@@ -34,8 +34,10 @@ fail.** 분기가 없다 — 항상 돈다(`docs/conventions/warning-signal.md` 
 
 새 문서는 기본으로 검사 대상이다. 빠지는 것은 정당화된 아래뿐이다.
 
-- **지위** — frontmatter `status: historical | superseded` 인 문서(`docs/conventions/` 문서 지위 스키마,
-  스펙 D0-2). 시점 고정 기록은 *그때의* 경로를 쓰는 것이 정확하다.
+- **지위** — frontmatter `status: historical | superseded` 인 문서와, 계획 파일
+  (`docs/plans/<YYYY-MM-DD>-<slug>/plan.md`)의 `status: done`(문서 지위 스키마 — SSOT 는
+  `check_doc_status.py` 의 `frozen_document()`, 스펙 D0-2). §28 과 **같은 최상위 status 파싱 결과**를 쓰고,
+  status 표기가 모호한 계획 파일은 제외하지 않는다. 시점 고정 기록은 *그때의* 경로를 쓰는 것이 정확하다.
 - **`CHANGELOG.md`·`docs/CHANGELOG-archive.md`** — 옛 경로가 사실로서 적힌다.
 - **`evals/scenarios/`** — 의도적으로 틀린 코드를 담은 픽스처다.
 - **펜스 코드블록** — 예시·출력·트리 그림이다. 실재를 주장하지 않는다.
@@ -47,9 +49,9 @@ fail.** 분기가 없다 — 항상 돈다(`docs/conventions/warning-signal.md` 
 
 ## 도식 블록 — `mermaid`·`skills` 펜스 (5.9.0)
 
-펜스는 위에서 "실재를 주장하지 않는다"고 했지만 **도식은 주장한다** — README 의 워크플로 그림과
-"상황 → 명령" 카드는 독자가 그대로 입력할 명령을 그린다. 그래서 info string 이 `mermaid` 또는
-`skills` 인 펜스에는 두 가지를 더 건다.
+README의 "What to type first" 명령 카드처럼 `mermaid` 또는 `skills` 펜스에 사용법을
+그릴 수 있다. 이 펜스에는 아래 두 규칙을 추가로 적용한다. SVG로 교체한 도식의 정본과
+표시 텍스트는 `scripts/check_archify_diagrams.py`(§32)가 같은 규칙으로 검사한다.
 
 | 검사 | 조건 | 이유 |
 | --- | --- | --- |
@@ -60,8 +62,7 @@ fail.** 분기가 없다 — 항상 돈다(`docs/conventions/warning-signal.md` 
 대상은 info string 으로 고른다 — 파일·절 목록이 아니다. 줄 opt-out(`doc-ref-ok`)은 **듣지 않는다**:
 도식에 개수를 넣지 않는 데에 줄 단위 예외가 필요한 경우가 없고, 예외는 이유가 붙는
 `ALLOWED_REFS` 쌍으로만 둔다. `skills` 는 GitHub 가 모르는 언어라 평범한 코드블록으로 렌더된다 —
-"상황 → 명령" 카드를 이 검사에 태우려고 고른 형식이다. 성공 줄에 검사한 도식 블록 수를 찍는다
-(0 이면 대상에 닿지 않은 것이다 — `warning-signal.md` §측정 3).
+"상황 → 명령" 카드를 이 검사에 태우려고 고른 형식이다. 성공 줄의 개수는 검사한 펜스의 수다.
 
 ## 못 읽은 파일은 집계한다
 
@@ -81,6 +82,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from check_doc_status import frozen_document
 from git_tracked import SkipTally, tracked_files
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -92,8 +94,9 @@ PLUGIN_ROOT_REL = "plugins/common/"
 #: 파일 통째 제외 — 정당화된 것만(위 독스트링 참조).
 EXCLUDE_FILES = frozenset({"CHANGELOG.md", "docs/CHANGELOG-archive.md"})
 EXCLUDE_PREFIXES = ("evals/scenarios/",)
-#: 지위 때문에 빠지는 값(스펙 D0-2). 문서 지위 스키마의 SSOT 는 check_doc_status.py.
-SKIPPED_STATUSES = frozenset({"historical", "superseded"})
+#: 지위 때문에 빠지는 문서(스펙 D0-2)는 `frozen_document()` 가 가른다 — 문서 지위 스키마와 status 파싱의 SSOT 는
+#: check_doc_status.py 다. 값 집합도 파서도 여기 다시 두지 않는다 — 예전에 두 게이트가 각자 status 를 읽어
+#: (여기는 첫 값, §28 은 마지막 값) 키가 중복된 계획에서 서로 다른 지위를 봤다.
 
 #: (문서, 참조 문자열) 쌍 예외. 값은 **이유** — 이유 없는 예외는 두지 않는다.
 ALLOWED_REFS: dict[tuple[str, str], str] = {
@@ -194,7 +197,6 @@ FIX_DIAGRAM_SKILL = (
 )
 FIX_DIAGRAM_COUNT = "도식에는 개수를 넣지 않는다 — 개수는 check_doc_counts.py 가 지키는 README 표에만 둔다"
 FRONTMATTER_RE = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
-STATUS_RE = re.compile(r"^status:[ \t]*(\S+)[ \t]*$", re.MULTILINE)
 BUILTINS = frozenset(dir(builtins))
 
 
@@ -278,14 +280,6 @@ def _norm(parts: list[str]) -> str | None:
         else:
             out.append(p)
     return "/".join(out)
-
-
-def _doc_status(text: str) -> str | None:
-    fm = FRONTMATTER_RE.match(text)
-    if fm is None:
-        return None
-    m = STATUS_RE.search(fm.group(1))
-    return m.group(1).strip("\"'") if m else None
 
 
 def _bases(doc: str) -> list[list[str]]:
@@ -372,12 +366,12 @@ def count_diagram_blocks(text: str) -> int:
 Ref = tuple[str, str, str]  # (종류, 참조, 고치는 법)
 
 
-def _check_diagram_line(line: str, index: Index) -> list[Ref]:
+def diagram_line_problems(line: str, files: set[str]) -> list[Ref]:
     """도식 블록 한 줄 — 없는 스킬을 가리키는 `/이름`, 그리고 개수(독스트링 "도식 블록")."""
     out: list[Ref] = []
     for m in SLASH_CMD_RE.finditer(line):
         name = m.group(1)
-        if f"{SKILLS_PREFIX}{name}/SKILL.md" not in index.files:
+        if f"{SKILLS_PREFIX}{name}/SKILL.md" not in files:
             out.append(("도식 스킬", f"/{name}", FIX_DIAGRAM_SKILL))
     for m in DIAGRAM_COUNT_RE.finditer(line):
         out.append(("도식 수치", m.group(0), FIX_DIAGRAM_COUNT))
@@ -487,7 +481,9 @@ def find_refs(
         if (
             lang in DIAGRAM_LANGS
         ):  # 줄 opt-out 보다 먼저 — 도식 검사는 그것을 듣지 않는다
-            bad.extend((lineno, *r) for r in keep(_check_diagram_line(line, index)))
+            bad.extend(
+                (lineno, *r) for r in keep(diagram_line_problems(line, index.files))
+            )
         if LINE_OPT_OUT in line:
             continue
         if in_fence:
@@ -551,7 +547,7 @@ def main() -> int:
         except UnicodeDecodeError:
             skipped.add(rel, "비-UTF-8", "문서가 아니다")
             continue
-        if _doc_status(text) in SKIPPED_STATUSES:
+        if frozen_document(rel, text, REPO_ROOT / rel):
             by_status += 1
             continue
         checked += 1

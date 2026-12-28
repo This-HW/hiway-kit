@@ -193,3 +193,15 @@ def test_rejects_malformed_version_and_touches_nothing(tmp_path):
         assert "버전 형식 오류" in result.stderr
 
     assert ssot_path.read_text() == before  # 아무것도 갱신되지 않았다
+
+
+# ── release-1214 FX1 (C-6): 경로에 작은따옴표가 있어도 버전을 읽는다 ─────────────────
+
+
+def test_repo_path_with_single_quote(tmp_path):
+    """감사(C-6)는 `open('$PLUGIN_JSON')` 을 흉내 내 절대경로로 재현했다. 실제 스크립트는 `cd "$ROOT"`
+    뒤 **상대경로**를 넣으므로 레포 경로의 `'` 는 소스에 들어가지 않는다 — 이 테스트가 그 사실을 고정한다."""
+    root = _fake_repo(tmp_path / "bob's")
+    result = _run_bump(root, "1.1.0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1.0.0 → 1.1.0" in result.stdout

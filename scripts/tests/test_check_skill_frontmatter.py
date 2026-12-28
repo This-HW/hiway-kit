@@ -1,8 +1,7 @@
 """Unit tests for scripts/check_skill_frontmatter.py (§25, W-045 R2).
 
-스킬 frontmatter 의 `effort` 는 로드한 세션의 effort 를 세션 끝까지 덮어쓴다(양성 대조
-[confirmed 2026-09-27]). 게이트가 red 를 내는 조건과, 검사하지 못한 것을 green 으로
-세지 않는 조건을 고정한다.
+스킬 frontmatter 의 `effort` 는 현재 턴의 남은 구간에 적용된다. 게이트가 red 를 내는
+조건과, 검사하지 못한 것을 green 으로 세지 않는 조건을 고정한다.
 """
 
 from __future__ import annotations
@@ -42,6 +41,14 @@ def test_forbidden_key_is_red(tmp_path, capsys, line):
     out = capsys.readouterr().out
     assert "plugins/common/skills/b/SKILL.md" in out
     assert "skills/a/" not in out
+
+
+def test_diagnostic_describes_current_turn_override(tmp_path, capsys):
+    _skill(tmp_path, "a", "name: a\ndescription: x\neffort: high\n")
+    assert _load(tmp_path).main() == 1
+    out = capsys.readouterr().out
+    assert "현재 턴의 남은 구간" in out
+    assert "세션 끝까지" not in out
 
 
 def test_body_templates_are_not_frontmatter(tmp_path):

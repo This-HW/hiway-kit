@@ -360,8 +360,13 @@ def test_resource_guard_serializes_concurrent_popen_poll(tmp_path):
         process.wait(timeout=2)
 
 
-@pytest.mark.parametrize('mode', ['oversized', 'delayed', 'duplicate', 'notifications'])
-def test_real_transport_error_retains_shards_and_skips_shutdown(indexed, monkeypatch, mode):
+@pytest.mark.parametrize('mode,error', [
+    ('oversized', 'message byte budget'),
+    ('delayed', 'timed out'),
+    ('duplicate', 'Duplicate work-done progress token'),
+    ('notifications', 'notification budget'),
+])
+def test_real_transport_error_retains_shards_and_skips_shutdown(indexed, monkeypatch, mode, error):
     script = indexed['root'].parent / 'clangd'
     script.write_text('#!' + sys.executable + '\n' + r'''
 import json,pathlib,sys,time
@@ -378,26 +383,52 @@ while True:
  elif method=='textDocument/references':
   index=entry/'.cache/clangd/index';index.mkdir(parents=True,exist_ok=True);(index/'main.c.123.idx').write_bytes(b'keep-me')
   mode=MODE
-  if mode=='delayed': time.sleep(.8)
-  send({'jsonrpc':'2.0','id':msg['id'],'result':[]})
+  if mode!='delayed': send({'jsonrpc':'2.0','id':msg['id'],'result':[]})
   if mode=='oversized': sys.stdout.buffer.write(b'Content-Length: 3145728\r\n\r\n');sys.stdout.buffer.flush()
   if mode=='duplicate':
    for id in [500,501]: send({'jsonrpc':'2.0','id':id,'method':'window/workDoneProgress/create','params':{'token':'backgroundIndexProgress'}})
   if mode=='notifications':
    for i in range(140): send({'jsonrpc':'2.0','method':'textDocument/publishDiagnostics','params':{'uri':msg['params']['textDocument']['uri'],'diagnostics':[]}})
-  time.sleep(10)
+  time.sleep(30);(entry/'server-finished').touch()
 '''.replace('MODE', repr(mode)))
     script.chmod(0o700)
     sent = []
     original_send = transport.Connection.send
 
+    # Only `delayed` is about the request timeout, so only it shortens one. `request()` takes its timeout
+    # before sending and starts counting after `send()` returns, so holding `send()` until the server has
+    # written its shard starts that short wait from a known state however slow the machine is.
+    product_timeout = transport.REQUEST_TIMEOUT
+
     def send(connection, message, **kwargs):
-        sent.append(message.get('method'))
-        if message.get('method') == 'initialized':
+        method = message.get('method')
+        sent.append(method)
+        monkeypatch.setattr(transport, 'REQUEST_TIMEOUT', product_timeout)
+        result = original_send(connection, message, **kwargs)
+        if mode == 'delayed' and method == 'textDocument/didOpen':
             monkeypatch.setattr(transport, 'REQUEST_TIMEOUT', .25)
-        return original_send(connection, message, **kwargs)
+        if mode == 'delayed' and method == 'textDocument/references':
+            index = indexed['leases'][-1].path / '.cache/clangd/index/main.c.123.idx'
+            give_up = time.monotonic() + 30
+            while not (index.exists() and index.stat().st_size) and time.monotonic() < give_up:
+                time.sleep(.005)
+        return result
     monkeypatch.setattr(transport.Connection, 'send', send)
     connections = []
+    errors = []
+
+    def recording(name):
+        original = getattr(transport.Connection, name)
+
+        def call(connection, *args, **kwargs):
+            try:
+                return original(connection, *args, **kwargs)
+            except transport.LspError as exc:
+                errors.append(str(exc))
+                raise
+        monkeypatch.setattr(transport.Connection, name, call)
+    recording('request')
+    recording('wait_for_background_index')
 
     def connect(*args, **kwargs):
         connection = transport.Connection(*args, **kwargs)
@@ -405,16 +436,15 @@ while True:
         connections.append(connection)
         return connection
     monkeypatch.setattr(q, 'Connection', connect)
-    monkeypatch.setattr(transport, 'REQUEST_TIMEOUT', 3)
-    started = time.monotonic()
     rc, payload = indexed['run']()
-    assert time.monotonic() - started < 4
     assert rc == 2 and payload['complete'] is False
+    assert len(errors) == 1 and error in errors[0], errors  # the fault this case is about, not another
     path = Path(payload['index']['cache_path'])
     shard = path / '.cache/clangd/index/main.c.123.idx'
     assert shard.exists(), (payload, connections[0].cleanup_verified, connections[0].test_guard.reason, sent)
     assert shard.read_bytes() == b'keep-me'
     assert not (path / 'unexpected-shutdown').exists()
+    assert not (path / 'server-finished').exists()  # stopped by the client, not waited for
     assert 'shutdown' not in sent
     assert connections[0].cleanup_verified is True
     assert connections[0].process.returncode is not None
@@ -737,7 +767,8 @@ def test_verified_guard_close_oserror_keeps_shards(indexed, monkeypatch):
         assert guard.cleanup_verified
         raise OSError('close failed after verified cleanup')
     monkeypatch.setattr(ResourceGuard, 'close', close)
-    test_real_transport_error_retains_shards_and_skips_shutdown(indexed, monkeypatch, 'oversized')
+    test_real_transport_error_retains_shards_and_skips_shutdown(
+        indexed, monkeypatch, 'oversized', 'message byte budget')
 
 
 def test_prune_clears_inactive_tmp_and_keeps_persistent_shards(tmp_path):
@@ -782,6 +813,17 @@ def test_fallback_close_timeout_normalized_and_pipes_closed(tmp_path, monkeypatc
         if connection.process.poll() is None:
             connection.process.kill()
         connection.process.wait(timeout=2)
+
+
+def test_fallback_close_accepts_a_server_that_already_exited(tmp_path):
+    """macOS denies killpg (EPERM) for a group whose only member is the exited leader; closing after the
+    server stopped by itself must not turn a finished query into a permission error."""
+    connection = transport.Connection([sys.executable, '-c', 'pass'], str(tmp_path), deadline=Deadline(30))
+    connection.reader.join(timeout=20)  # EOF: the server closed its output, without reaping it here
+    assert connection.process.returncode is None
+    connection.close()
+    assert connection.process.returncode == 0
+    assert connection.process.stdin.closed and connection.process.stdout.closed
 
 
 def test_numeric_array_allocation_bound(monkeypatch):

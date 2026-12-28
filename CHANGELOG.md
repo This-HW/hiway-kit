@@ -6,6 +6,68 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [5.11.0] — 2026-12-28
+
+A new `/context-audit` skill reviews the instruction files, rules and skills in your project against each coding agent’s documented loading rules, and `code-intel` on macOS reports the real reason when a query fails.
+
+**Action required**
+
+If you had approved the kit’s hooks in Codex 0.164.0 or later and want to keep using them, approve them again after this update. The update changes the plugin files your approval covers, so Codex shows “Hooks need review” and does not run the hooks until you do. The same applied to 5.10.0 and will apply to later kit updates. [Trusting and enabling Codex hooks](docs/harnesses.md#trusting-and-enabling-codex-hooks)
+
+### Added
+
+- `/context-audit` lists the instruction files, rules, skills and settings in your project and when Claude Code, Codex, Antigravity, Cursor and Hermes load them, according to each one’s documentation. It points out files that are likely to be ignored, shadowed, cut off or loaded twice, and proposes trims. It changes nothing unless you ask, and does not print settings values. In Claude Code it runs only when you call it. The inventory tool needs macOS or Linux. On other systems the skill does the same steps by hand. The Hermes edition does not include it.
+
+### Fixed
+
+- On macOS, `code-intel` could report “Operation not permitted” instead of the real reason when a search exceeded its output limit. A C/C++ language server that had already exited could cause the same error while closing. If cleanup also fails, the first error is kept, unless the tool could not confirm that the process group stopped.
+
+### Changed
+
+- The harness guide explains when Codex asks you to approve hooks again, and notes that Cursor is now called Grok Build.
+- Five contributor tests that could fail on a busy machine or on Python 3.15 no longer depend on elapsed time or on the interpreter’s recursion limit.
+
+### Availability
+
+- Anthropic’s directory served 5.5.1 on December 28. A reduced edition of this release goes to the directory for review, and the directory switches to it only if it is accepted. Use the direct marketplace to get 5.11.0 now.
+
+## [5.10.0] — 2026-12-22
+
+Codex and Hermes users can opt in to per-task model routing, and Claude Code users on the direct marketplace get hook and checklist fixes plus broader sensitive-file protection.
+
+**Action required**
+
+If you installed the kit’s Git pre-commit hook with setup, run `./setup.sh --force` from the updated checkout to refresh that repository’s copy. This resets setup state and overwrites the repository’s existing pre-commit hook. If you edited the hook or combined it with another hook, back it up before running setup and merge your changes into the updated hook afterward. Refresh kit hook copies in other repositories separately. If your repository uses `core.hooksPath`, update the kit hook through your existing hook manager.
+
+### Added
+
+- Codex can use your exact model pin with the kit’s effort for eligible delegations. A read-only cache check can flag newer generations. Automatic selection of the latest model for your account is unavailable.
+- Hermes can use your named `deep`, `standard` and `fast` options when the session exposes them through `advanced-delegation`. Both hosts leave routing off by default. [Routing setup](docs/harnesses.md#per-task-model-routing-on-each-host)
+- Setup now accepts `--help` and `-h`. Target manifests can inherit a source field under a different name through `fieldsFrom`.
+
+### Fixed
+
+- Stop validation includes non-ASCII Python paths in lint, test and validation-marker checks. Failed test output that mentions a missing pytest installation still blocks completion. A malformed transcript path is ignored.
+- Stop skips non-regular Python files. SessionStart skips non-regular plan and checklist files, bounds plan reads at 64 KiB and checklist reads at 1 MiB, and scans up to 200 plan directories. The session environment check has a ten-second timeout. Auto-format works inside symlinked directories and still rejects a symlinked file.
+- The checklist rejects symlinks and non-regular inputs. Status and verify distinguish a missing checklist from a corrupt or empty one and reject malformed entries, including non-boolean `passes` values. Checklist locking checks the lock directory’s owner and permissions.
+- The sensitive-path hook covers the `.env*` family including `.envrc`, and the user’s `~/.yarnrc.yml`. It allows more ordinary source files, documentation and lookalike directory names. Project Yarn configuration remains readable.
+- The Git pre-commit hook checks staged names and content, including renames, non-ASCII names and unusual path characters. It reports index read failures and skips Ruff auto-fixes for partially staged files.
+- Setup checks the marketplace registry before accepting an add conflict. Other add failures show the exit code and diagnostic commands. The Codex plugin root lookup honors `CODEX_HOME`.
+- The Antigravity manifest now includes its version and logo. Harness export warns above 24,000 UTF-8 bytes per entrypoint, where the appended rules may be truncated.
+- Contributor checks flag personal email addresses in tracked text and filenames with masked diagnostics, report failed pytest cases and retain their output, handle early child exits on macOS, and diagnose out-of-tree skill directories.
+
+### Changed
+
+- Maintainers can publish `main` without updating the directory edition by setting the `DIRECTORY_HOLD` repository variable.
+- Codex holds a delegation and reports why if it cannot pass a required model and effort. The SessionStart lesson digest reads at most 64 KiB per ledger. Outside a Git worktree, Stop skips three Git queries.
+- The install guides identify the current directory edition, include a verification step, and show how to test a checkout with `claude --plugin-dir`. Use `/hiway-kit:review` and `/hiway-kit:debug` in Claude Code to select the kit skills.
+- The harness guide covers Codex profiles, per-directory override files and manifest selection, Claude instruction discovery, Cursor folder discovery and its unmeasured runtime behavior, and Antigravity’s rule limits and observed skill roster. The native-feature comparison and skill frontmatter diagnostics now describe the tested host versions and turn scope.
+
+### Availability
+
+- Antigravity supports native task routing. Kit routing is unavailable there. In testing with agy 1.5.30, Antigravity skipped the kit’s agent definitions and rule files. The model received 14 kit skills in the session observed.
+- Anthropic’s directory still served 5.5.1 on December 22. It did not accept the reduced 5.9.1 edition, and this release does not update the edition offered there. Use the direct marketplace to get 5.10.0.
+
 ## [5.9.1] — 2026-11-22
 
 Nothing changes for installs from this repository; Anthropic's directory gets a reduced edition so

@@ -31,7 +31,8 @@ def repo(tmp_path):
         target.parent.mkdir(parents=True)
         target.write_text("# Fixture skill\n", encoding="utf-8")
     (root / "tests/hooks").mkdir(parents=True)
-    shutil.copy2(ROOT / "tests/hooks/test_skill_cli_contracts.py", root / "tests/hooks/test_skill_cli_contracts.py")
+    for test_file in ("test_skill_cli_contracts.py", "test_context_inventory.py"):
+        shutil.copy2(ROOT / "tests/hooks" / test_file, root / "tests/hooks" / test_file)
     shutil.copy2(ROOT / "pytest.ini", root / "pytest.ini")
     return root
 

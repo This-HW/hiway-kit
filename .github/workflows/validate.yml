@@ -201,6 +201,14 @@ jobs:
         # zero-width·bidi·tag 문자는 리뷰 화면에 보이지 않고 모델은 읽는다. 실패 줄은 file:line:col U+XXXX 만 찍는다.
         run: python3 scripts/check_unicode_safety.py
 
+      - name: Archify diagram text and artifact drift (§32)
+        # 이 검사가 도는 조건: 항상 — Git 추적 도식과 Markdown의 SVG 이미지 전량을 확인한다.
+        run: python3 scripts/check_archify_diagrams.py
+
+      - name: Local environment traces in tracked text (§33)
+        # 이 검사가 도는 조건: 항상 — Git이 추적하는 텍스트와 심링크 대상을 검사한다.
+        run: python3 scripts/check_local_traces.py
+
       - name: Security scan (gitleaks — 범위 안의 모든 커밋)
         # gitleaks-action 은 push 에서 `--no-merges --first-parent` 로 스캔했다 — `--no-ff` 로
         # 병합한 옆가지 커밋은 **한 번도 스캔되지 않았다**(2026-09-27 실측: main 의 49커밋,
@@ -297,11 +305,52 @@ jobs:
           GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          DIRECTORY_HOLD: ${{ vars.DIRECTORY_HOLD }}
         run: |
           set -euo pipefail
+          # 보류 스위치 — 저장소 변수가 비어 있지 않으면(값의 뜻은 풀이하지 않는다) 갱신하지 않는다.
+          # 작업을 건너뛰지 않고 경고를 남긴다: 풀기를 잊으면 디렉토리 사용자만 낡은 버전에 남는다.
+          if [ -n "$DIRECTORY_HOLD" ]; then
+            echo "::warning title=directory branch held::DIRECTORY_HOLD is set - the directory branch was not updated. Delete the repository variable to resume on the next main push."
+            exit 0
+          fi
           if git ls-remote --exit-code --heads origin directory >/dev/null; then
             git fetch --no-tags origin directory:refs/heads/directory
           fi
           python3 scripts/build-directory-branch.py --write --source "$GITHUB_SHA"
           # fast-forward 만 — 강제 push 는 하지 않는다(어긋나면 red 로 드러난다)
           git push origin refs/heads/directory:refs/heads/directory
+
+  hermes-branch:
+    # Hermes Agent 판 — 생성 브랜치 `hermes` 의 Agent Plugins v1 축소판(packaging/targets.json hermes,
+    # delivery: edition). 검증을 통과한 main push 마다 그 커밋에서 판 트리를 만들어 fast-forward 한다
+    # (scripts/build-hermes-branch.py 가 단일 소스: 뺄 경로·매니페스트·머리말·판정). 디렉토리 게시와는
+    # job·concurrency 를 나눈다 — 한쪽 실패가 다른 쪽 게시를 막지 않는다(설계 판정 D3).
+    # 사용자는 이 브랜치의 40자 커밋 sha 로 고정 설치한다(Hermes `--ref` 는 브랜치 이름을 받지 않는다).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [validate, python39-compat]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: hermes-branch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Update hermes branch
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin hermes >/dev/null; then
+            git fetch --no-tags origin hermes:refs/heads/hermes
+          fi
+          python3 scripts/build-hermes-branch.py --write --source "$GITHUB_SHA"
+          # fast-forward 만 — 강제 push 는 하지 않는다(어긋나면 red 로 드러난다)
+          git push origin refs/heads/hermes:refs/heads/hermes

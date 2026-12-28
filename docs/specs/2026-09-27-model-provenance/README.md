@@ -12,7 +12,7 @@ W-044 운영 중 확인한 사실 `[confirmed 2026-09-27, 세션 로그 실측]`
 - Orca 워커는 `--model opus|sonnet` **별칭**으로만 띄웠다. `launch.effective` 는 요청값을 되울릴 뿐이라
   버전 증거가 아니다. 실제 버전은 세션 로그에만 있었다 — Claude JSONL `message.model`
   (`claude-opus-5-5`, `claude-sonnet-5`), Codex rollout `turn_context.model`/`effort`
-  (이 레포에서 돈 Codex 세션 15건: `gpt-6-astra`/medium 등 — 설정이 바뀔 때마다 조용히 변했다).
+  (이 레포에서 돈 Codex 세션 15건에서 모델·effort 는 설정이 바뀔 때마다 조용히 변했다).
 - `docs/control-loop-transport.md:67` 의 "requested ↔ effective 대조"는 둘 다 별칭이라 **항상 일치**하는
   검사다(`warning-signal.md` 검토 4 — 결함이 있을 때도 발화하지 않는다).
 - eval 측정 축(`models`)도 별칭(`opus`/`sonnet`/`haiku`)만 기록한다 — 별칭이 다음 세대로 넘어가도

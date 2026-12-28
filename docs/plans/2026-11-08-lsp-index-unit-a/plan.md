@@ -1,8 +1,8 @@
 ---
 title: "LSP index Unit A: cache, coverage and resource primitives"
-status: historical
+status: done
 execution_status: done
-as_of: 2026-11-21
+as_of: 2026-12-01
 created: 2026-11-08
 size: large
 ---

@@ -205,6 +205,13 @@ PYEOF
     red "pytest 수집 0 — testpaths 붕괴 (pytest.ini 확인)"
   else
     red "pytest failed (see: $PYTEST_PY -m pytest)"
+    # 실패 이름과 요약을 인용한다 — $TMPD 는 종료 때 지워지고 전체 실행은 길어서,
+    # 인쇄하지 않으면 간헐 실패의 근거가 게이트와 함께 사라진다(warning-signal §측정 2).
+    grep -E '^(FAILED|ERROR) ' "$TMPD/pytest" | head -20 | sed 's/^/      /'
+    grep -E '^(=+ )?[0-9]+ (failed|passed|error|errors)\b.* in [0-9.]+s' "$TMPD/pytest" | tail -1 | sed 's/^/      /'
+    PYTEST_KEEP="$(mktemp "${TMPDIR:-/tmp}/ckkit-pytest.XXXXXX")" \
+      && cp "$TMPD/pytest" "$PYTEST_KEEP" \
+      && printf '      전체 출력: %s\n' "$PYTEST_KEEP"
   fi
 else
   red "pytest unavailable — install pytest to verify tests"
@@ -349,6 +356,8 @@ hdr "8. Durable checklist 완료 게이트 (활성 계획)"
 # 기록이라 검사하지 않는다. status 판정은 session-start 의 frontmatter 파서를 그대로 쓴다
 # (주석째 복사된 `status: done  # ...` 도 done). plan.md 부재·손상·파서 로드 실패처럼
 # done 이라고 **확정할 수 없으면 활성으로 보고 검사한다**(조용한 skip 금지 — fail-closed).
+# 이 레포에서는 done 계획의 checklist 도 §28(check_doc_status.py)이 같은 helper 로 검사한다 — CI 에도
+# 걸리게 하려고 거기 둔다(이 §8 은 CI 에서 돌지 않는다). 킷 설계대로 여기서는 done 을 건너뛴다.
 # status exit: 0=전항목pass 1=미완/손상 3=진짜 부재(skip). helper가 없는데 checklist는
 # 있으면 fail-closed(적대적 리뷰: helper 삭제 시 미완이 green 되던 false-green 차단).
 CL_HELPER="plugins/common/tools/checklist.py"
@@ -627,9 +636,7 @@ hdr "15. AGENTS.md 크기 예산 (W-022 R7)"
 # Codex의 project_doc_max_bytes(기본 32 KiB)는 전역(~/.codex/AGENTS.md) → git-root →
 # cwd AGENTS.md를 **병합한 총량**에 걸리고, 넘으면 cwd에 가까운 파일부터 **조용히
 # 잘린다**(경고 없음) — docs/research/2026-08-27-superpowers-distribution.md 부록.
-# 이 레포의 AGENTS.md 혼자 32 KiB를 다 써버리면 사용자의 전역 AGENTS.md와 합쳐지는
-# 순간 어느 쪽이든 잘릴 여지가 남는다. 그래서 32 KiB 자체가 아니라 그 75%인
-# 24,576 B를 이 레포 몫의 보수적 상한으로 둔다 — 나머지는 사용자의 전역 파일 몫.
+# 공통 상한은 Antigravity의 파일당 한도를 따르며 Codex의 병합 예산에도 여유를 남긴다.
 # **상한 값의 SSOT 는 배포되는 코드**다 — `export_harness.py::ENTRYPOINT_SOFT_CAP`.
 # 여기 숫자를 다시 적으면 둘이 갈리고, 갈리는 순간 게이트와 소비자가 서로 다른 기준으로
 # 판정한다(F-023: 복제 로직은 반드시 드리프트한다). 읽지 못하면 **red** 다 — 상한을
@@ -645,11 +652,11 @@ fi
 if [ -f AGENTS.md ]; then
   AGENTS_BYTES=$(wc -c <AGENTS.md | tr -d ' ')
   if [ "$AGENTS_BYTES" -le "$CONV_SIZE_CAP" ]; then
-    green "AGENTS.md ${AGENTS_BYTES}B ≤ ${CONV_SIZE_CAP}B (Codex project_doc_max_bytes 32KiB의 75% 보수 상한)"
+    green "AGENTS.md ${AGENTS_BYTES}B ≤ ${CONV_SIZE_CAP}B (Antigravity 파일당 상한)"
   else
-    red "AGENTS.md ${AGENTS_BYTES}B > ${CONV_SIZE_CAP}B — Codex에서 전역 AGENTS.md와 병합 시 잘릴 수 있다"
+    red "AGENTS.md ${AGENTS_BYTES}B > ${CONV_SIZE_CAP}B — Antigravity에서 파일 끝의 규범이 잘릴 수 있다"
     echo "      → plugins/common/tools/export_harness.py의 CONVENTIONS_INLINE에서 항목을 빼거나"
-    echo "        rules/*.md 원문을 줄여라. (병합 총량 상한이므로 이 파일 혼자 다 쓰면 안 된다)"
+    echo "        rules/*.md 원문을 줄여라."
   fi
 else
   red "AGENTS.md 없음 — ./scripts/export-harness.sh 로 먼저 생성하라"
@@ -823,8 +830,8 @@ fi
 hdr "25. 스킬 frontmatter 는 model·effort 를 선언하지 않는다 (세션 effort 덮어쓰기)"
 # 스킬은 에이전트와 달리 별도 컨텍스트에서 돌지 않는다 — 스킬 frontmatter 의 effort 는
 # **로드한 세션의 effort 를 세션 끝까지 덮어쓴다**. 양성 대조 [confirmed 2026-09-27]:
-# --effort high 세션이 effort:medium 스킬을 로드한 뒤 끝까지 medium 으로 돌았다(W-045 워커
-# 전원이 child-session 로드 직후부터 그랬다). 19종에서 걷어낸 것은 인스턴스 수정이고, 새
+# --effort <a> 세션이 effort: <b> 스킬을 로드하자 세션 끝까지 <b> 가 적용됐다. W-045 워커
+# 전원도 child-session 로드 직후 같은 전환을 보였다. 19종에서 걷어낸 것은 인스턴스 수정이고, 새
 # 스킬이나 skill-creator 템플릿 한 줄로 조용히 재발한다 — 그래서 게이트로 고정한다.
 # 판정은 scripts/check_skill_frontmatter.py 가 단일 소스 — CI(validate.yml)와 동일 스크립트.
 if python3 scripts/check_skill_frontmatter.py; then
@@ -848,7 +855,8 @@ hdr "27. 문서 참조 실재 — 링크·@import·백틱 경로·파일명·함
 # 문서가 가리키는 대상이 사라져도 아무 게이트도 보지 않던 구멍을 막는다 — 전수 감사가 33/0
 # green 인 채로 P0 급 사실 오류 9건(지워진 터널 스크립트, 옮겨진 훅 스크립트 경로 …)을 냈다.
 # 판정은 scripts/check_doc_refs.py 가 단일 소스 — CI(validate.yml)와 동일 스크립트. 시점 고정
-# 기록은 frontmatter `status: historical|superseded` 로 제외한다(스펙 D0-2). 이 검사가 도는 조건:
+# 기록은 frontmatter `status: historical|superseded`(계획 파일 docs/plans/<날짜>-<slug>/plan.md 는
+# `done` 도 — check_doc_status.is_frozen)로 제외한다(스펙 D0-2). 이 검사가 도는 조건:
 # 제외를 뺀 모든 추적 마크다운에 대해 항상(분기 없음).
 if python3 scripts/check_doc_refs.py; then
   green "문서 참조 전부 실재 (check_doc_refs.py — CI와 단일 소스)"
@@ -857,7 +865,8 @@ else
 fi
 
 hdr "28. 문서 지위 스키마 + 살아있는 문서의 낡은 토큰·표 열 수"
-# docs/**/*.md 는 frontmatter 에 status(current|historical|proposal|superseded)·as_of 가 있어야
+# docs/**/*.md 는 frontmatter 에 status(current|historical|proposal|superseded — 계획 파일은 current|proposal|done,
+# 훅과 같게 읽히는 표기만, done 이면 checklist 전항목 pass)·as_of 가 있어야
 # 하고, current 문서와 docs/ 밖 살아있는 문서는 제거된 이름(docs/works·work.sh·W-0xx·구 경로·구
 # 플러그인 이름)과 GFM 표 열 수 불일치가 없어야 한다. 판정은 scripts/check_doc_status.py 가 단일
 # 소스 — CI(validate.yml)와 동일 스크립트. 이 검사가 도는 조건: 항상(분기 없음).
@@ -898,6 +907,22 @@ if python3 scripts/check_unicode_safety.py; then
   green "보이지 않는 Unicode 0건 (check_unicode_safety.py — CI와 단일 소스)"
 else
   red "보이지 않는 Unicode 가 실렸다 — 지우거나 정당하면 사유와 함께 예외 등재 (상세는 위 출력의 file:line:col)"
+fi
+
+hdr "32. Archify 도식 — 표시 텍스트와 산출물 드리프트"
+# 이 검사가 도는 조건: 항상 — Git 추적 도식과 Markdown의 SVG 이미지 전량을 확인한다.
+if python3 scripts/check_archify_diagrams.py; then
+  green "Archify 정본·산출물 일치 (check_archify_diagrams.py — CI와 단일 소스)"
+else
+  red "Archify 도식 검사 실패 — 표시 텍스트를 고치거나 정본에서 다시 생성 (상세는 위 출력)"
+fi
+
+hdr "33. 추적 파일의 개인 환경 경로"
+# 이 검사가 도는 조건: 항상 — Git이 추적하는 텍스트와 심링크 대상을 검사한다.
+if python3 scripts/check_local_traces.py; then
+  green "개인 환경 경로 검사 통과"
+else
+  red "개인 환경 경로 또는 예외 정책을 확인한다 (상세는 위 출력)"
 fi
 
 hdr "═══ 기계 검사 결과: ${PASS} pass / ${FAIL} fail ═══"

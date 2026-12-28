@@ -78,14 +78,13 @@ Claude Code 는 SessionStart 주입을 자르지 않으므로(2.1.268 실측) �
 앞의 넷은 **훅이 주입하는** 바이트다. `AGENTS.md`·`GEMINI.md` 는 훅 없이 **하네스가 파일째
 읽는** 경로(Codex·Antigravity·Gemini CLI)라 위 어느 축에도 안 잡힌다. Codex 는 전역 →
 git-root → cwd 의 `AGENTS.md` 를 **합쳐서** `project_doc_max_bytes`(기본 32 KiB)까지만 읽고, 넘으면
-cwd 쪽부터 조용히 자른다(경고 없음). 이 레포 몫은 그 75% = 24 KiB 다 — 나머지는 사용자의 전역
-파일 몫이다. 상한의 SSOT 는 배포되는 코드(`export_harness.py::ENTRYPOINT_SOFT_CAP`)이고
+cwd 쪽부터 조용히 자른다(경고 없음). 공통 상한은 Antigravity의 파일당 한도를 따르며 Codex의 전역 파일에도 여유를 남긴다. 상한의 SSOT 는 배포되는 코드(`export_harness.py::ENTRYPOINT_SOFT_CAP`)이고
 대상 파일 목록도 그 코드의 `ENTRYPOINTS` 에서 읽는다 — 여기 다시 적으면 둘이 갈린다.
 
 `verify-done.sh §15` 는 같은 상한을 `AGENTS.md` 에만 걸었다. `GEMINI.md` 는 내용이 같아 크기도 거의
 같지만 **같을 것이라는 가정**이었고, 생성기가 한쪽만 부풀리면 못 잡는다 — 그래서 목록 전체를 본다.
 검사 조건 한 문장: **`ENTRYPOINTS` 의 어느 파일이든 `ENTRYPOINT_SOFT_CAP` 을 넘거나 없으면 fail.**
-Codex 의 32 KiB 는 이 상한보다 크므로 따로 경고를 두지 않는다(24 KiB 가 먼저 red 다).
+Codex 의 32 KiB 는 이 상한보다 크므로 따로 경고를 두지 않는다.
 
 ## 상한 도출
 

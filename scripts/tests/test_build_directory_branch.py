@@ -9,6 +9,8 @@ frontmatter 키(2026-11-21)를 받지 않는다. 디렉토리가 추적할 브�
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -17,8 +19,15 @@ from module_loader import load_module_by_path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "build-directory-branch.py"
+GOLDEN_UPDATE_GUIDANCE = (
+    "플러그인 출력이 달라지면 main push 시 directory 브랜치에 새 커밋이 생겨 "
+    "Anthropic 심사 중인 버전이 교체된다. 의도한 변경이면 Hermes 판 계획의 "
+    "`## 결정`에 근거를 기록하고 기대 SHA를 갱신하라."
+)
 
-mod = load_module_by_path(SCRIPT, "build_directory_branch_t")
+with pytest.MonkeyPatch.context() as monkeypatch:
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    mod = load_module_by_path(SCRIPT, "build_directory_branch_t")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -45,11 +54,12 @@ def _commit_all(repo: Path, message: str) -> str:
 
 @pytest.fixture()
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_AUTHOR_NAME", "t")
     monkeypatch.setenv("GIT_AUTHOR_EMAIL", "t@example.com")
     monkeypatch.setenv("GIT_COMMITTER_NAME", "t")
     monkeypatch.setenv("GIT_COMMITTER_EMAIL", "t@example.com")
-    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "init", "-q", "-b", "main", "--object-format=sha1")
     root = tmp_path / "plugins" / "common"
     files = {
         ".claude-plugin/plugin.json": json.dumps({"name": "kit", "version": "1.0.0"}),
@@ -150,8 +160,9 @@ def test_notes_on_documents_that_lean_on_removed_parts(repo: Path) -> None:
 
 def test_strip_keys_only_touches_top_frontmatter() -> None:
     text = "---\na: 1\nisolation: worktree\nb: 2\n---\nisolation: y\n"
-    assert mod._strip_keys(text, ("isolation",)) == "---\na: 1\nb: 2\n---\nisolation: y\n"
-    assert mod._strip_keys("no frontmatter\nisolation: z\n", ("isolation",)) == "no frontmatter\nisolation: z\n"
+    assert mod._strip_keys(text, ("isolation",), label=mod._LOG_LABEL) == "---\na: 1\nb: 2\n---\nisolation: y\n"
+    no_frontmatter = "no frontmatter\nisolation: z\n"
+    assert mod._strip_keys(no_frontmatter, ("isolation",), label=mod._LOG_LABEL) == no_frontmatter
 
 
 @pytest.mark.parametrize(
@@ -243,7 +254,7 @@ def test_source_other_than_head_with_changed_excluded_files(repo: Path) -> None:
 
 
 def test_docs_only_change_makes_no_new_commit(repo: Path) -> None:
-    """디렉토리는 추적 브랜치의 새 커밋마다 재스캔하고 심사 중 버전을 대체한다 — 문서만 바뀌면 갱신하지 않는다."""
+    """문서만 바뀐 원본 커밋으로 디렉토리 브랜치를 갱신하지 않는다."""
     mod.main(["--write", "--repo", str(repo)])
     first = _git(repo, "rev-parse", "directory")
     (repo / "docs").mkdir()
@@ -313,7 +324,13 @@ def test_new_file_the_directory_refuses_fails(repo: Path, rel: str, data: bytes)
 
 def test_reference_to_removed_path_without_note_fails(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """머리말을 넣는 변환이 빠지면(회귀) 뺀 경로를 가리키는 문서·격리를 지운 에이전트가 그대로 나가지 않는다."""
-    monkeypatch.setattr(mod, "_transform", lambda rel, text: mod._strip_keys(text, ("isolation",)) if rel.startswith("agents/") else text)
+    monkeypatch.setattr(
+        mod,
+        "_transform",
+        lambda rel, text: mod._strip_keys(text, ("isolation",), label=mod._LOG_LABEL)
+        if rel.startswith("agents/")
+        else text,
+    )
     _check_fails(repo, "머리말이 있어야 하는데 없는 문서")
 
 
@@ -342,6 +359,15 @@ def test_symlink_or_executable_file_fails(repo: Path) -> None:
     _check_fails(repo, "받지 않는 파일")
 
 
+def test_submodule_fails_with_a_message(repo: Path) -> None:
+    """서브모듈을 blob으로 읽기 전에 디렉토리판 정책으로 거부한다."""
+    source = _git(repo, "rev-parse", "HEAD")
+    path = "plugins/common/skills/a/sub"
+    _git(repo, "update-index", "--add", "--cacheinfo", f"160000,{source},{path}")
+    _git(repo, "commit", "-q", "-m", "submodule")
+    _check_fails(repo, f"서브모듈은 받지 않는다: {path}$")
+
+
 def test_manifest_hooks_field_fails(repo: Path) -> None:
     manifest = repo / "plugins/common/.claude-plugin/plugin.json"
     manifest.write_text(
@@ -351,5 +377,100 @@ def test_manifest_hooks_field_fails(repo: Path) -> None:
     _check_fails(repo, "hooks 필드")
 
 
-def test_real_repo_head_passes() -> None:
+def test_fixture_tree_golden(repo: Path) -> None:
+    """픽스처에서 제외 경로·frontmatter·머리말 변환의 전체 결과를 고정한다."""
+    source = _git(repo, "rev-parse", "HEAD")
+    tree = mod.derive_tree(repo, source)
+    assert tree == "a6fa60585fba1a326650c63b5cec8f48db0eea9f", (
+        f"디렉토리판 픽스처 트리가 바뀌었다. {GOLDEN_UPDATE_GUIDANCE}"
+    )
+
+
+def test_real_repo_plugin_tree_oracle() -> None:
+    """실제 원본 커밋에서 심사 중인 v5.9.1의 플러그인 트리를 재현한다."""
+    source = "ab468bf3ff576ac349f1af1de6d21009626d3faa"
+    assert mod._rev(REPO_ROOT, source) == source, (
+        f"Directory oracle source commit {source} is missing. "
+        "Fetch history containing this commit (CI uses fetch-depth: 0)."
+    )
+    tree = mod.derive_tree(REPO_ROOT, source)
+    plugin_tree = _git(REPO_ROOT, "rev-parse", f"{tree}:plugins/common")
+    assert plugin_tree == "364f51e6d4ef8ba952ae91301a935a3d5e70689c", (
+        f"실레포 오라클이 v5.9.1의 플러그인 트리와 다르다. {GOLDEN_UPDATE_GUIDANCE}"
+    )
+
+
+def test_real_repo_head_passes(capsys: pytest.CaptureFixture[str]) -> None:
     assert mod.main(["--check", "--repo", str(REPO_ROOT)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert re.fullmatch(r"\[directory-branch\] plugin tree: [0-9a-f]{40}", lines[-1])
+
+
+# --- --write 의 브랜치 허용 목록·원본 계보 (Hermes 판 리뷰 ATK-006 의 디렉토리 빌더 몫) -----------------
+
+
+def _clone_like_ci(repo: Path, dest: Path) -> Path:
+    """CI `directory-branch` job 의 체크아웃 모양 — `fetch-depth: 0` 클론, `main` 이 `origin/main` 을 따른다."""
+    subprocess.run(["git", "clone", "-q", str(repo), str(dest)], check=True)
+    assert _git(dest, "rev-parse", "HEAD") == _git(dest, "rev-parse", "refs/remotes/origin/main")
+    return dest
+
+
+def test_write_refuses_other_branches(repo: Path) -> None:
+    with pytest.raises(SystemExit) as exc:
+        mod.main(["--write", "--branch", "main", "--repo", str(repo)])
+    assert exc.value.code == 2
+    assert _git(repo, "rev-parse", "HEAD") == _git(repo, "rev-parse", "refs/heads/main")
+
+
+def test_write_refuses_source_outside_main(repo: Path) -> None:
+    _git(repo, "checkout", "-q", "-b", "side")
+    (repo / "plugins/common/rules/r.md").write_text("---\ntier: core\n---\nside\n")
+    side = _commit_all(repo, "side")
+    _git(repo, "checkout", "-q", "main")
+    with pytest.raises(SystemExit, match="main 에 들어간 커밋이 아니다"):
+        mod.main(["--write", "--source", side, "--repo", str(repo)])
+    assert _git(repo, "branch", "--list", "directory") == ""
+
+
+def test_write_refuses_when_no_lineage_ref_exists(repo: Path) -> None:
+    _git(repo, "checkout", "-q", "--detach")
+    _git(repo, "branch", "-D", "main")
+    with pytest.raises(SystemExit, match="확인한 ref: 없음"):
+        mod.main(["--write", "--repo", str(repo)])
+
+
+def test_ci_checkout_head_equals_origin_main(repo: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """CI: main push 직후 HEAD == origin/main(로컬 main 도 같다)에서 `--write --source $GITHUB_SHA` 가 통과한다."""
+    ci = _clone_like_ci(repo, tmp_path_factory.mktemp("ci") / "co")
+    sha = _git(ci, "rev-parse", "HEAD")
+    assert mod.main(["--write", "--source", sha, "--repo", str(ci)]) == 0
+    assert _git(ci, "rev-list", "--parents", "-n1", "refs/heads/directory").split()[1:] == [sha]
+
+
+def test_ci_checkout_with_only_origin_main(repo: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """로컬 main 없이 origin/main 만 있는 체크아웃(분리 HEAD)에서도 origin/main 으로 계보를 판정한다."""
+    ci = _clone_like_ci(repo, tmp_path_factory.mktemp("ci") / "co")
+    sha = _git(ci, "rev-parse", "HEAD")
+    _git(ci, "checkout", "-q", "--detach")
+    _git(ci, "branch", "-D", "main")
+    assert mod.main(["--write", "--source", sha, "--repo", str(ci)]) == 0
+
+
+def test_origin_main_ahead_of_stale_local_main(repo: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """origin/main 이 로컬 main 보다 앞선(fetch 만 한) 체크아웃 — 새 원본은 origin/main 으로 통과한다."""
+    ci = _clone_like_ci(repo, tmp_path_factory.mktemp("ci") / "co")
+    (repo / "plugins/common/rules/r.md").write_text("---\ntier: core\n---\nnext\n")
+    newer = _commit_all(repo, "next")
+    _git(ci, "fetch", "-q", "origin")
+    assert _git(ci, "rev-parse", "refs/heads/main") != newer
+    assert mod.main(["--write", "--source", newer, "--repo", str(ci)]) == 0
+
+
+def test_local_main_without_origin(repo: Path) -> None:
+    """origin/main 을 아직 fetch 하지 않은(원격 없음) 로컬 — 로컬 main 의 조상이면 통과한다."""
+    assert _git(repo, "remote") == ""
+    older = _git(repo, "rev-parse", "HEAD")
+    (repo / "plugins/common/rules/r.md").write_text("---\ntier: core\n---\nnext\n")
+    _commit_all(repo, "next")
+    assert mod.main(["--write", "--source", older, "--repo", str(repo)]) == 0

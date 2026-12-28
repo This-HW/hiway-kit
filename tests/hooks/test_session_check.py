@@ -655,8 +655,11 @@ def test_dual_install_check_in_a_real_process_on_the_default_config_dir(tmp_path
 _DEEP_JSON = "[" * 100_000 + "]" * 100_000  # 200 KB — 1 MiB 상한 안
 
 
+@pytest.mark.parametrize("content", [_DEEP_JSON, "[]", '"text"', "1"], ids=["deep", "list", "string", "number"])
 @pytest.mark.parametrize("victim", ["installed_plugins", "user_settings", "project_settings"])
-def test_deeply_nested_settings_do_not_hide_other_warnings(tmp_path, monkeypatch, capsys, victim):
+def test_non_object_settings_do_not_hide_other_warnings(tmp_path, monkeypatch, capsys, victim, content):
+    """깊은 중첩은 Python 에 따라 디코더 오류(3.14 까지)이거나 평범한 리스트(3.15)다. 어느 쪽이든, 그리고
+    얕은 비객체여도 호출부는 그 파일만 건너뛰고 나머지 경고를 낸다."""
     _init_repo(tmp_path)
     _make_venv(tmp_path, "/old/path/former-location/.venv/bin/python")
     config = _claude_config(
@@ -667,11 +670,11 @@ def test_deeply_nested_settings_do_not_hide_other_warnings(tmp_path, monkeypatch
         "user_settings": config / "settings.json",
         "project_settings": tmp_path / ".claude" / "settings.json",
     }[victim]
-    target.write_text(_DEEP_JSON)
+    target.write_text(content)
     assert _run_with_config(tmp_path, monkeypatch, config) == 0
     msg = _warning(capsys.readouterr())
     assert "/old/path/former-location/.venv/bin/python" in msg  # 다른 경고가 살아 있다
-    assert "session-check 내부 오류" not in msg
+    assert "내부 오류" not in msg  # 전체도, 이중 설치 검사 하나도 예외로 빠지지 않는다
 
 
 def _module_without_main():
@@ -683,10 +686,19 @@ def _module_without_main():
     return mod
 
 
-def test_read_json_treats_deep_nesting_as_broken(tmp_path):
-    deep = tmp_path / "deep.json"
-    deep.write_text(_DEEP_JSON)
-    assert _module_without_main()._read_json(deep) is None
+def test_read_json_treats_decoder_recursion_error_as_broken(tmp_path, monkeypatch):
+    """디코더가 `RecursionError` 를 던지는 중첩 깊이는 Python 판마다 달라서(3.15 는 200 KB 중첩을 읽어 낸다)
+    입력으로 유도하지 않고 직접 던진다."""
+    path = tmp_path / "settings.json"
+    path.write_text("{}")
+    mod = _module_without_main()
+    assert mod._read_json(path) == {}
+
+    def too_deep(*_a, **_k):
+        raise RecursionError
+
+    monkeypatch.setattr(mod.json, "loads", too_deep)
+    assert mod._read_json(path) is None
 
 
 def test_dual_install_check_failure_is_isolated_and_named(tmp_path, monkeypatch):
@@ -706,3 +718,66 @@ def test_dual_install_check_failure_is_isolated_and_named(tmp_path, monkeypatch)
     warnings = mod.collect_warnings()
     assert any("이중 설치 검사 내부 오류" in w for w in warnings)
     assert any("/old/path/former-location/.venv/bin/python" in w for w in warnings)
+
+
+# ── release-1214 FX1 (C-5): FIFO 에서 멈추지 않는다 + hooks.json 에 timeout ─────────
+
+
+def _run_bounded(project, config, timeout=8):
+    """실제 프로세스 — 수정 전에는 FIFO `open()` 이 무기한 멈추므로 in-process 로 돌릴 수 없다."""
+    try:
+        return subprocess.run(
+            [sys.executable, str(SCRIPT)],
+            input="{}",
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            cwd=str(project),
+            env={
+                "HOME": str(project),
+                "PATH": "/usr/bin:/bin:/usr/local/bin",
+                "CLAUDE_PROJECT_DIR": str(project),
+                "CLAUDE_CONFIG_DIR": str(config),
+            },
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"session-check 가 {timeout}s 안에 끝나지 않았다 — FIFO open() 에서 멈췄다")
+
+
+@pytest.mark.parametrize(
+    "fifo_rel",
+    [
+        ".claude/agents/review-code.md",  # 이름 충돌 검사의 frontmatter 읽기
+        ".claude/skills/review/SKILL.md",
+        ".venv/bin/pytest",  # 낡은 venv 검사의 shebang 읽기
+        ".claude/settings.json",  # 이중 설치 검사의 JSON 읽기
+        "cfg/plugins/installed_plugins.json",  # 같은 검사 — CLAUDE_CONFIG_DIR 쪽
+    ],
+)
+def test_fifo_in_scanned_paths_does_not_block(tmp_path, fifo_rel):
+    import os
+
+    _init_repo(tmp_path)
+    config = tmp_path / "cfg"
+    config.mkdir(exist_ok=True)
+    fifo = tmp_path / fifo_rel
+    fifo.parent.mkdir(parents=True, exist_ok=True)
+    os.mkfifo(fifo)
+    r = _run_bounded(tmp_path, config)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["hookSpecificOutput"]["hookEventName"] == "SessionStart"
+
+
+def test_every_registered_hook_has_timeout():
+    """동기 SessionStart 훅에 timeout 이 없으면 멈춘 훅이 세션 시작을 하네스 기본값까지 붙든다.
+    session-check 만 빠져 있었다(C-5) — 나열하지 않고 등록된 훅 전부를 본다."""
+    data = json.loads((SETUP_DIR.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    missing = [
+        (event, hook.get("args", [hook.get("command")])[-1])
+        for event, groups in data["hooks"].items()
+        for group in groups
+        for hook in group["hooks"]
+        if not isinstance(hook.get("timeout"), int) or hook["timeout"] <= 0
+    ]
+    assert missing == [], missing

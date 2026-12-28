@@ -20,7 +20,9 @@ push is never fetched, so users never get the fix.
 - Keep README/docs version-agnostic (link to CHANGELOG) so they can't drift
 - **Claude 디렉토리는 `main` 이 아니라 `directory` 브랜치를 추적한다**(5.7.1~, 디렉토리가 command 훅을
   Verified 조직에게만 받는다). 그 브랜치는 CI `directory-branch` 작업이 검증을 통과한 `main` push 마다
-  `scripts/build-directory-branch.py` 로 다시 만든다 — 손으로 만들거나 고치지 않는다. 디렉토리판에서
+  `scripts/build-directory-branch.py` 로 다시 만든다 — 손으로 만들거나 고치지 않는다. `main` 만 내고 디렉토리는
+  그대로 두려면 push **전에** `gh variable set DIRECTORY_HOLD --body <사유>` — 비어 있지 않으면 그 작업은 경고만
+  남기고 브랜치를 건드리지 않는다. `gh variable delete DIRECTORY_HOLD` 뒤 다음 `main` push 부터 갱신된다. 디렉토리판에서
   빼는 경로(`EXCLUDED`)·지우는 키(`STRIP_FRONTMATTER`)는 그 스크립트가 소유한다 — 뺄 경로의 이름을 바꾸거나,
   `hooks/`·`setup/`·`tools/` 밖에 새 스크립트·허용 형식 밖 파일을 넣거나, 뺀 도구·스킬을 가리키는 새 문서를
   넣으면 스크립트가 exit 1 로 멈추고, 그때 같이 고친다(그 세 폴더 안의 새 파일 자체는 통째 제외라 조용히 빠진다)
