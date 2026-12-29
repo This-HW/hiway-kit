@@ -82,6 +82,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "skills/session-history/SKILL.md": "---\nname: session-history\ndescription: d\n---\n",
         "skills/harness-export/SKILL.md": "---\nname: harness-export\ndescription: d\n---\n",
         "skills/using-hiway-kit/SKILL.md": "---\nname: using-hiway-kit\ndescription: d\n---\n",
+        **{f"skills/{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n" for name in SESSION_SKILLS},
         "skills/a/agents/openai.yaml": "policy: {}\n",
         **{f"rules/{name}.md": "rule\n" for name in REMOVED_RULES},
         ".codex-plugin/plugin.json": "{}",
@@ -100,12 +101,16 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+#: 다른 세션이나 다른 제공자의 에이전트에 일을 보내는 스킬.
+SESSION_SKILLS = ("control-loop", "child-session", "cross-engine-review")
 REMOVED_RULES = (
     "agent-delegation-chain",
     "agent-system",
     "child-marker",
+    "delegation-contract",
     "feedback-loop",
     "mcp-usage",
+    "parallel-worktree",
     "task-resume",
 )
 README = (
@@ -172,6 +177,7 @@ def test_write_builds_the_directory_edition(repo: Path) -> None:
         "skills/session-history/SKILL.md",
         "skills/harness-export/SKILL.md",
         "skills/using-hiway-kit/SKILL.md",
+        *(f"skills/{name}/SKILL.md" for name in SESSION_SKILLS),
         "skills/a/agents/openai.yaml",
         ".codex-plugin/plugin.json",
         ".cursor-plugin/plugin.json",
@@ -254,6 +260,8 @@ def _edit(kind: str, *args: str, of: str = "") -> object:
         ("## A\n```\nopen\n## B\n", _edit("Section", "## A", "", of="## A\n```\nopen\n"), None),  # 닫히지 않은 펜스
         ("## A\n## A\n", _edit("Section", "## A", "", of="## A\n"), None),
         ("## A\nlast", _edit("Section", "## A", "## Z\n", of="## A\nlast"), "## Z\n"),
+        ("see u/a, u/b\n", edits.Sub(r"u/(\w)", r"doc(\1)", 2), "see doc(a), doc(b)\n"),
+        ("see u/a, u/b, u/c\n", edits.Sub(r"u/(\w)", r"doc(\1)", 2), None),  # main 이 하나를 더했다
     ],
 )
 def test_edit_operations(text: str, edit: object, want: str | None) -> None:
@@ -368,8 +376,8 @@ def test_readme_describes_the_edition_it_ships_with(repo: Path) -> None:
     mod.main(["--write", "--repo", str(repo)])
     readme = _git(repo, "show", "directory:plugins/common/README.md")
     heads = [line for line in readme.splitlines() if line.startswith("## ")]
-    assert heads == ["## This edition", "## Try it", "## Key Skills", "## Agents", "## What it runs", "## License"]
-    assert "no hooks" in readme and "code-intel" not in readme
+    assert heads == ["## What it ships", "## Try it", "## Key Skills", "## Agents", "## What it runs", "## License"]
+    assert "No hooks" in readme and "code-intel" not in readme
     assert "lints edited files" not in readme
     assert "5 skills total" not in readme and "auto-discovered" in readme
     assert "implement-code runs in a worktree." in readme and readme.startswith("# kit\n\nIntro.")
@@ -619,6 +627,7 @@ def test_new_file_the_directory_refuses_fails(repo: Path, rel: str, data: bytes)
     [
         "Run `<kit>/tools/new_tool.py`.\n",
         "Use the `code-intel` skill.\n",
+        "상세: control-loop.\n",
         "`rules/task-resume.md` 를 읽는다.\n",
         "`checklist.json` 을 읽는다.\n",
         "Stop 훅이 다시 검증한다.\n",
@@ -686,7 +695,7 @@ def test_fixture_tree_golden(repo: Path) -> None:
     """픽스처에서 제외 경로·frontmatter·본문 편집의 전체 결과를 고정한다."""
     source = _git(repo, "rev-parse", "HEAD")
     tree = mod.derive_tree(repo, source)
-    assert tree == "817850e3abed3eea09bd003de8eb8b45d3dae5f9", (
+    assert tree == "9d0222216ca065cc8b46896ef85e57e9e9ddb224", (
         f"디렉토리판 픽스처 트리가 바뀌었다. {GOLDEN_UPDATE_GUIDANCE}"
     )
 
@@ -703,7 +712,7 @@ def test_real_repo_plugin_tree_oracle() -> None:
     )
     tree = mod.derive_tree(REPO_ROOT, source)
     plugin_tree = _git(REPO_ROOT, "rev-parse", f"{tree}:plugins/common")
-    assert plugin_tree == "76c6170113c967b9a67510e5fa732af75e515285", (
+    assert plugin_tree == "96491502cb03f8f580a82998a1779748372f9ab8", (
         f"v5.11.0 원본에서 만든 디렉토리판 트리가 기대와 다르다. {GOLDEN_UPDATE_GUIDANCE}"
     )
 
