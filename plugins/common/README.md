@@ -8,12 +8,9 @@ Skills, agents and the rule files they refer to. No hooks, no scripts and no MCP
 the rule files automatically.
 
 The four agents that edit code and docs (`implement-code`, `fix-bugs`, `write-tests`, `sync-docs`) work
-in your working tree, return their changes without committing and run one at a time. `git-workflow` runs
-the git operations you ask for, including commits; it rewrites or deletes history only when you ask for
-exactly that. `/plan-task` shows you the plan before anything is implemented, and `/auto-dev` asks before it
+in your working tree, return their changes without committing and run one at a time. `/plan-task` shows you the plan before anything is implemented, and `/auto-dev` asks before it
 commits or starts another plan.
 
-`/agent-creator` and `/skill-forge` write into your project only after you have seen and approved the text.
 `/multi-perspective-review` asks before it starts its reviewers.
 
 ## Try it
@@ -23,7 +20,6 @@ commits or starts another plan.
 - `/hiway-kit:review` — reviews your uncommitted changes and reports defects by severity.
 - `/hiway-kit:debug the checkout test fails only in CI` — reproduces the failure, finds the cause and fixes
   it.
-- `/web-research compare SQLite and DuckDB for local analytics` — answers with cited sources.
 
 ## Key Skills
 
@@ -39,12 +35,10 @@ For Claude Code name collisions, use `/hiway-kit:<name>`.
 | `/hiway-kit:debug`          | Diagnose an error, fix it, confirm the fix               |
 | `/test`                     | Run tests and fix failures                               |
 | `/multi-perspective-review` | Multi-perspective deliberation, consensus-driven         |
-| `/web-research`             | Research on the public web, with cited sources           |
-| `/agent-creator`            | Create a project agent (`.claude/agents/`) after you approve it |
 
 ## Agents
 
-15 agents in one flat `agents/` folder, grouped here by role:
+13 agents in one flat `agents/` folder, grouped here by role:
 
 | Role       | Examples                                                               |
 | ---------- | ---------------------------------------------------------------------- |
@@ -59,9 +53,7 @@ and linters, under your permission settings. The publisher receives no data.
 
 These parts reach outside your machine, beyond Claude Code itself:
 
-- `/web-research` and the `research-external` agent search the web and read public pages with Claude Code's
-  own web tools. They are told to keep your code, secrets and internal names out of the search terms.
-- `git-workflow` and the pull request option of `/auto-dev` contact your git remote when you ask for it.
+- The pull request option of `/auto-dev` contacts your git remote when you ask for it.
 - Your project's own commands, such as tests or a dependency audit, can use the network.
 
 ## License
