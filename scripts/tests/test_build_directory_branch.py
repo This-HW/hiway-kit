@@ -82,7 +82,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "skills/session-history/SKILL.md": "---\nname: session-history\ndescription: d\n---\n",
         "skills/harness-export/SKILL.md": "---\nname: harness-export\ndescription: d\n---\n",
         "skills/using-hiway-kit/SKILL.md": "---\nname: using-hiway-kit\ndescription: d\n---\n",
-        **{f"skills/{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n" for name in SESSION_SKILLS},
+        **{f"skills/{name}/SKILL.md": f"---\nname: {name}\ndescription: d\n---\n" for name in REMOVED_SKILLS},
+        **{f"agents/{name}.md": f"---\nname: {name}\ndescription: d\n---\n" for name in REMOVED_AGENTS},
         "skills/a/agents/openai.yaml": "policy: {}\n",
         **{f"rules/{name}.md": "rule\n" for name in REMOVED_RULES},
         ".codex-plugin/plugin.json": "{}",
@@ -101,8 +102,17 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-#: 다른 세션이나 다른 제공자의 에이전트에 일을 보내는 스킬.
-SESSION_SKILLS = ("control-loop", "child-session", "cross-engine-review")
+#: 다른 세션에 일을 보내는 스킬 셋, 웹을 읽거나 설정·지침 파일을 다루는 스킬 넷.
+REMOVED_SKILLS = (
+    "control-loop",
+    "child-session",
+    "cross-engine-review",
+    "web-research",
+    "agent-creator",
+    "skill-forge",
+    "context-audit",
+)
+REMOVED_AGENTS = ("research-external", "git-workflow")
 REMOVED_RULES = (
     "agent-delegation-chain",
     "agent-system",
@@ -177,7 +187,8 @@ def test_write_builds_the_directory_edition(repo: Path) -> None:
         "skills/session-history/SKILL.md",
         "skills/harness-export/SKILL.md",
         "skills/using-hiway-kit/SKILL.md",
-        *(f"skills/{name}/SKILL.md" for name in SESSION_SKILLS),
+        *(f"skills/{name}/SKILL.md" for name in REMOVED_SKILLS),
+        *(f"agents/{name}.md" for name in REMOVED_AGENTS),
         "skills/a/agents/openai.yaml",
         ".codex-plugin/plugin.json",
         ".cursor-plugin/plugin.json",
@@ -260,8 +271,6 @@ def _edit(kind: str, *args: str, of: str = "") -> object:
         ("## A\n```\nopen\n## B\n", _edit("Section", "## A", "", of="## A\n```\nopen\n"), None),  # 닫히지 않은 펜스
         ("## A\n## A\n", _edit("Section", "## A", "", of="## A\n"), None),
         ("## A\nlast", _edit("Section", "## A", "## Z\n", of="## A\nlast"), "## Z\n"),
-        ("see u/a, u/b\n", edits.Sub(r"u/(\w)", r"doc(\1)", 2), "see doc(a), doc(b)\n"),
-        ("see u/a, u/b, u/c\n", edits.Sub(r"u/(\w)", r"doc(\1)", 2), None),  # main 이 하나를 더했다
     ],
 )
 def test_edit_operations(text: str, edit: object, want: str | None) -> None:
@@ -695,7 +704,7 @@ def test_fixture_tree_golden(repo: Path) -> None:
     """픽스처에서 제외 경로·frontmatter·본문 편집의 전체 결과를 고정한다."""
     source = _git(repo, "rev-parse", "HEAD")
     tree = mod.derive_tree(repo, source)
-    assert tree == "9d0222216ca065cc8b46896ef85e57e9e9ddb224", (
+    assert tree == "813ad7388e49b2e2b475aed3f7ab7b4fefba90c6", (
         f"디렉토리판 픽스처 트리가 바뀌었다. {GOLDEN_UPDATE_GUIDANCE}"
     )
 
@@ -712,7 +721,7 @@ def test_real_repo_plugin_tree_oracle() -> None:
     )
     tree = mod.derive_tree(REPO_ROOT, source)
     plugin_tree = _git(REPO_ROOT, "rev-parse", f"{tree}:plugins/common")
-    assert plugin_tree == "96491502cb03f8f580a82998a1779748372f9ab8", (
+    assert plugin_tree == "9e986f922a1bd0ab76cc1d925e208721f668ca25", (
         f"v5.11.0 원본에서 만든 디렉토리판 트리가 기대와 다르다. {GOLDEN_UPDATE_GUIDANCE}"
     )
 

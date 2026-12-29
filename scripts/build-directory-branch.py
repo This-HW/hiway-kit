@@ -61,6 +61,16 @@ behavior and push the change."* 포털은 어느 파일인지 말하지 않는�
 - `context-audit` 가 웹 문서를 다시 여는 단계 — 표의 확인 날짜를 결론에 함께 적게 한다.
 - `multi-perspective-review` 는 서브에이전트를 띄우기 전에 묻는다.
 
+### 2026-12-29 — 웹·설정 파일·git 을 다루는 여섯을 뺀다 (5.11.0, 네 번째 거부 뒤)
+
+위처럼 고친 `daeff74` 도 **같은 문구로 네 번째 거부됐다**. 사용자 결정으로 자동 게시를 끄고 기능 묶음을 뺀 시험판
+`0cd426a` 를 올리자 이 사유는 나오지 않고 다른 사유가 나왔다: *"Earlier versions of this plugin didn't pass
+review, so the directory doesn't accept this one automatically. If this version has the fix, appeal this
+decision. A new version alone may be refused too."* `[관측 n=1]`. 뺀 여섯 중에 원인이 있었는지, 이력 때문에 내용을
+보기 전에 막힌 것인지는 **가르지 못한다**. 새 판을 더 올려도 자동으로는 통과하지 않으므로 사용자가 이 구성으로
+이의 신청하기로 했다. 뺀 것: `web-research`·`research-external`·`agent-creator`·`skill-forge`·`context-audit`·
+`git-workflow`. **이의 신청이 열려 있는 동안 이 판의 트리를 바꾸는 main push 는 신청을 닫을 수 있다.**
+
 Verified 조직이 되면(도메인 증명 진행 중) 이 축소는 필요 없다 — 그때 `EXCLUDED`·`STRIP_FRONTMATTER`
 를 되돌린다.
 
@@ -154,6 +164,12 @@ EXCLUDED = {
     f"{PLUGIN_ROOT}/skills/cross-engine-review": "다른 제공자의 에이전트 세션에 일을 보내는 스킬",
     f"{PLUGIN_ROOT}/skills/control-loop": "다른 세션을 열고 일을 보내는 스킬",
     f"{PLUGIN_ROOT}/skills/child-session": "control-loop 이 연 세션이 읽는 스킬",
+    f"{PLUGIN_ROOT}/skills/web-research": "웹을 검색하고 읽는 스킬",
+    f"{PLUGIN_ROOT}/agents/research-external.md": "웹을 검색하고 읽는 에이전트",
+    f"{PLUGIN_ROOT}/skills/agent-creator": "Claude 가 다음 세션부터 읽는 에이전트 정의를 쓰는 스킬",
+    f"{PLUGIN_ROOT}/skills/skill-forge": "Claude 가 다음 세션부터 읽는 스킬을 쓰는 스킬",
+    f"{PLUGIN_ROOT}/skills/context-audit": "여러 도구의 설정·지침 파일을 읽고 고치자고 제안하는 스킬",
+    f"{PLUGIN_ROOT}/agents/git-workflow.md": "히스토리 정리·강제 푸시까지 git 명령을 실행하는 에이전트",
     f"{PLUGIN_ROOT}/.codex-plugin": "Codex 매니페스트 — 이 판에 없는 훅·스킬을 선언한다",
     f"{PLUGIN_ROOT}/.cursor-plugin": "Cursor 매니페스트 — Claude 디렉토리판에서 쓰이지 않는다",
     f"{PLUGIN_ROOT}/plugin.json": "Antigravity 매니페스트 — Claude 디렉토리판에서 쓰이지 않는다",
@@ -163,7 +179,7 @@ EXCLUDED = {
     f"{PLUGIN_ROOT}/rules/delegation-contract.md": "control-loop·child-session 이 읽는 규칙",
     f"{PLUGIN_ROOT}/rules/parallel-worktree.md": "control-loop·cross-engine-review 가 읽는 규칙",
     f"{PLUGIN_ROOT}/rules/feedback-loop.md": "tools/feedback_ledger.py 없이는 할 일이 없는 규칙",
-    f"{PLUGIN_ROOT}/rules/mcp-usage.md": "훅이 조건부로 주입하는 규칙 — web-research 가 필요한 만큼 직접 적는다",
+    f"{PLUGIN_ROOT}/rules/mcp-usage.md": "훅이 조건부로 주입하는 규칙",
     f"{PLUGIN_ROOT}/rules/task-resume.md": "훅이 활성 계획을 찾았을 때만 주입하는 규칙",
 }
 
@@ -209,11 +225,12 @@ MANIFEST_DESCRIPTION = (
     " review and testing.",
 )
 
-#: 뺀 것의 이름 — `EXCLUDED` 의 스킬·규칙 이름에서 만든다(목록을 두 번 적지 않는다).
+#: 뺀 것의 이름 — `EXCLUDED` 의 스킬·규칙·에이전트 이름에서 만든다(목록을 두 번 적지 않는다).
 _REMOVED_NAMES = sorted(
     Path(path).stem
     for path in EXCLUDED
-    if path.startswith((f"{PLUGIN_ROOT}/skills/", f"{PLUGIN_ROOT}/rules/")) and path != f"{PLUGIN_ROOT}/rules/VERSION"
+    if path.startswith(tuple(f"{PLUGIN_ROOT}/{kind}/" for kind in ("skills", "rules", "agents")))
+    and path != f"{PLUGIN_ROOT}/rules/VERSION"
 )
 #: 이 판에 없는 것을 가리키는 문장. 경로로 쓴 것(`tools/x.py`·`hooks/x.json`·`setup/pre-commit`), 뺀 스킬·규칙의 이름,
 #: 도구·훅이 있어야 하는 절차의 표지다. 확장자를 킷의 파일 형식으로 좁혀 `src/hooks/useAuth.ts` 같은 소비자 예시는
