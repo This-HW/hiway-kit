@@ -8,10 +8,10 @@ Skills, agents and the rule files they refer to. No hooks, no scripts and no MCP
 the rule files automatically.
 
 The four agents that edit code and docs (`implement-code`, `fix-bugs`, `write-tests`, `sync-docs`) work
-in your working tree, return their changes without committing and run one at a time. `/plan-task` shows you the plan before anything is implemented, and `/auto-dev` asks before it
-commits or starts another plan.
+in your working tree, return their changes without committing and run one at a time.
 
-`/multi-perspective-review` asks before it starts its reviewers.
+`/plan-task` shows you the plan before anything is implemented, `/auto-dev` asks before it commits or starts
+another plan, and `/multi-perspective-review` asks before it starts its reviewers.
 
 ## Try it
 
