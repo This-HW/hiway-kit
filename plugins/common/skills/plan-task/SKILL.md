@@ -74,15 +74,14 @@ description: Structured task planning into a plan file. Use for any new feature,
      ③이면 계획을 대화창에 두고 **`auto-dev` 로 넘기지 않는다** — Medium 이상의 auto-dev 는 계획
      디렉토리를 전제한다. 구현은 사용자가 원하면 그 대화의 계획대로 직접 하고
      완료 조건 명령으로 검증한다.
-   - **사용자가 없는 실행**(위임 브리프를 받은 워커 — `child-session`): 묻지 않는다. 브리프가 정한
-     자리에 두고, 정하지 않았으면 파일을 만들지 않고 계획을 완료 보고에 담아 부모에게 넘긴다.
+   - **사용자가 답할 수 없는 실행**: 파일을 만들지 않고 계획을 출력한 뒤 멈춘다.
 
    파일을 만들면 frontmatter 는 `status: planning` 과 판정한 `size`, 본문은
    `skills/plan-task/references/plan-format.md` 의 절 머리만 둔다(`## 검증 결과` 제외). **Small 은 파일 없이** 진행한다.
 
-2. **자격 인벤토리** (Large 필수 · Medium 권장 — `elicitation.md` §0):
+2. **접근 권한 목록** (Large 필수 · Medium 권장 — `elicitation.md` §0):
    확보된 권한을 세고 그 경계를 **이번 범위선**으로 삼는다. 미확보 항목은 기다리지 말고
-   mock/adapter 로 처리한다. 이 인벤토리가 그대로 **위임 브리프의 금지사항**이 된다.
+   mock/adapter 로 처리한다. 이 목록 밖의 것은 건드리지 않는다.
 
 3. **모호함 탐색** — 감지되기를 기다리지 않고 네 자리를 훑는다 (`elicitation.md` §2):
    상태 전이가 갈라지는 지점 · 두 규칙이 동시 적용되는 지점 · 부등호의 등호 포함 여부 ·
@@ -155,9 +154,8 @@ description: Structured task planning into a plan file. Use for any new feature,
 2. 다음 단계 — **구현은 계획 승인 뒤에만 시작한다**(HARD-GATE, `rules/loop-engineering.md` 의 게이트):
 
    계획 요약(요구사항·결정·완료 조건)을 보여 주고 *"이대로 구현할까요?"* 로 확인받은 뒤 `auto-dev` 를
-   invoke 한다 — 계획 디렉토리(Small 이면 대화창의 계획)를 인자로 넘긴다. 다음은 이미 승인된 것으로
-   보고 확인을 생략한다: 사용자가 *"계획 세우고 바로 구현해"* 처럼 검토 없이 진행하라고 했을 때,
-   `/auto-dev <요청>` 으로 들어와 plan-task 로 넘어온 경우, 위임 브리프에 구현 지시가 있는 워커.
+   invoke 한다 — 계획 디렉토리를 인자로 넘기고, Small 이면 인자 없이 넘긴다. 사용자가 구현까지 요청했어도
+   계획을 먼저 보여 주고 확인받는다.
    **계획만 요청했으면**(예: *"계획 세워 줘"*, `/plan-task` 만 부르고 구현 지시 없음) 여기서 멈추고 아래
    명령을 안내한다 — 계획 요청은 구현 권한이 아니다. 사용자가 "나중에"·"직접 실행"을 원해도 같다.
 

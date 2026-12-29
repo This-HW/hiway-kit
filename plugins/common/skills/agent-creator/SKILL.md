@@ -16,8 +16,8 @@ description: Create a Claude Code sub-agent definition for this project, shown t
    않는다. 모델·effort 는 생략하면 호스트 기본값을 따른다 — 지정은 이유가 있을 때만.
 4. **보여 주고 승인받기** — 파일 경로와 전문을 보여 주고, 사용자가 승인한 뒤에만 쓴다.
 5. **파일 생성 후 검증** — frontmatter 가 파싱되는지(`name`·`description` 필수, `name` 은
-   파일명과 같은 kebab-case), 도구 이름이 호스트에 실제로 있는지 확인한다. 없는 MCP 도구를
-   allowlist 에 넣으면 그 서버가 없는 환경에서 에이전트가 환각한다.
+   파일명과 같은 kebab-case), 도구 이름이 호스트에 실제로 있는지 확인한다. 없는 도구를
+   allowlist 에 넣으면 에이전트가 그 도구가 있다고 착각한다.
 
 ## description 쓰는 법
 

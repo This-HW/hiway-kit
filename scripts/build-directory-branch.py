@@ -48,6 +48,19 @@ behavior and push the change."* 포털은 어느 파일인지 말하지 않는�
 - 다른 하네스용 매니페스트(Codex·Cursor·Antigravity)와 `skills/*/agents/openai.yaml`, 훅이 주입해야만 의미가 있는
   `using-hiway-kit` 스킬, 남은 문서가 쓰지 않는 규칙 여섯을 뺀다(`EXCLUDED`·`EXCLUDED_GLOBS`).
 
+### 2026-12-29 — 다른 세션·외부 이름·웹 주소를 뺀다 (5.11.0, 세 번째 거부 뒤)
+
+본문을 실물과 맞춘 `4d05417` 도 **같은 문구로 세 번째 거부됐다**. 원인 파일은 여전히 모른다. 같은 문구를 받은 다른
+제출자 중에는 외부 도구·패키지·다른 플러그인 언급을 빼고 여러 에이전트를 띄우기 전에 묻게 한 뒤 이 사유가 사라진
+경우가 있다(표본이 작고, 판정이 같은 트리에서 갈린 사례도 있다 — **효과는 추정이다**). 그래서 거부 문구가 드는
+예에 걸릴 수 있는 것을 뺀다:
+
+- 다른 세션이나 다른 제공자의 에이전트에 일을 보내는 스킬 셋(`cross-engine-review`·`control-loop`·`child-session`)과
+  그 스킬만 읽는 규칙 둘.
+- 외부 도구·패키지의 이름과 그 문서 주소(`web-research`·`boundary-check`·`harness-loading`·`research-external`).
+- `context-audit` 가 웹 문서를 다시 여는 단계 — 표의 확인 날짜를 결론에 함께 적게 한다.
+- `multi-perspective-review` 는 서브에이전트를 띄우기 전에 묻는다.
+
 Verified 조직이 되면(도메인 증명 진행 중) 이 축소는 필요 없다 — 그때 `EXCLUDED`·`STRIP_FRONTMATTER`
 를 되돌린다.
 
@@ -138,12 +151,17 @@ EXCLUDED = {
     f"{PLUGIN_ROOT}/skills/session-history": "tools/session_history.py 없이는 동작하지 않는 스킬",
     f"{PLUGIN_ROOT}/skills/harness-export": "tools/export_harness.py 없이는 동작하지 않는 스킬",
     f"{PLUGIN_ROOT}/skills/using-hiway-kit": "session-start 훅이 주입해야만 읽히는 스킬(수동 전용) — 이 판에는 훅이 없다",
+    f"{PLUGIN_ROOT}/skills/cross-engine-review": "다른 제공자의 에이전트 세션에 일을 보내는 스킬",
+    f"{PLUGIN_ROOT}/skills/control-loop": "다른 세션을 열고 일을 보내는 스킬",
+    f"{PLUGIN_ROOT}/skills/child-session": "control-loop 이 연 세션이 읽는 스킬",
     f"{PLUGIN_ROOT}/.codex-plugin": "Codex 매니페스트 — 이 판에 없는 훅·스킬을 선언한다",
     f"{PLUGIN_ROOT}/.cursor-plugin": "Cursor 매니페스트 — Claude 디렉토리판에서 쓰이지 않는다",
     f"{PLUGIN_ROOT}/plugin.json": "Antigravity 매니페스트 — Claude 디렉토리판에서 쓰이지 않는다",
     f"{PLUGIN_ROOT}/rules/agent-delegation-chain.md": "훅 주입 색인에서만 가리키는 규칙(위임 사전 승인 문구)",
     f"{PLUGIN_ROOT}/rules/agent-system.md": "훅 주입 색인에서만 가리키는 규칙(에이전트 저작 정책)",
     f"{PLUGIN_ROOT}/rules/child-marker.md": "마커를 읽는 훅이 없다",
+    f"{PLUGIN_ROOT}/rules/delegation-contract.md": "control-loop·child-session 이 읽는 규칙",
+    f"{PLUGIN_ROOT}/rules/parallel-worktree.md": "control-loop·cross-engine-review 가 읽는 규칙",
     f"{PLUGIN_ROOT}/rules/feedback-loop.md": "tools/feedback_ledger.py 없이는 할 일이 없는 규칙",
     f"{PLUGIN_ROOT}/rules/mcp-usage.md": "훅이 조건부로 주입하는 규칙 — web-research 가 필요한 만큼 직접 적는다",
     f"{PLUGIN_ROOT}/rules/task-resume.md": "훅이 활성 계획을 찾았을 때만 주입하는 규칙",
@@ -208,6 +226,9 @@ _LEFTOVER_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: `main` 의 게이트만 읽는 주석 — 이 판의 독자에게는 뜻이 없다.
+_MARKER_RE = re.compile(r"[ \t]*<!-- (?:doc-ref-ok|footprint-ok|Pattern from)\b.*?-->")
+
 DEFAULT_BRANCH = "directory"
 #: `--write` 가 받는 브랜치 — 이 빌더의 판 브랜치뿐이다(Hermes 판 리뷰 ATK-006: 임의 ref 를 덮어쓰지 않는다).
 ALLOWED_BRANCHES = (DEFAULT_BRANCH,)
@@ -251,7 +272,7 @@ def _transform(rel: str, text: str) -> str:
             text = _strip_keys(text, keys, rel, label=_LOG_LABEL)
     if rel == "README.md":
         text = _directory_readme(text)
-    return apply_edits(rel, text, EDITS, label=_LOG_LABEL)
+    return _MARKER_RE.sub("", apply_edits(rel, text, EDITS, label=_LOG_LABEL))
 
 
 def derive_tree(repo: Path, source: str) -> str:

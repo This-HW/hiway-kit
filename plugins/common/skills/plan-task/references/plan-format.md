@@ -13,10 +13,9 @@ docs/plans/<YYYY-MM-DD>-<slug>/
 - **식별자 = 디렉토리 이름.** 발급기가 없다. 같은 이름이 이미 있으면 `-2`, `-3` 을 붙인다.
 - 만드는 시점: `plan-task` 가 **Medium/Large** 로 판정한 작업. Small 은 파일 없이 대화 안에서 끝낸다.
 - 위치는 기본 제안이다. 사용자·프로젝트 지침이 정한 자리를 먼저 따르고, `docs/plans/` 가 아직 없는
-  프로젝트에는 만들기 전에 묻는다(`plan-task` SKILL Step 2-1). 다른 자리에 둔 계획은 `auto-dev` 의
+  프로젝트에는 만들기 전에 묻는다(`plan-task` SKILL Step 1-1). 다른 자리에 둔 계획은 `auto-dev` 의
   활성 계획 목록(`docs/plans/*/plan.md`)에 들지 않는다.
-- `docs/plans/` 를 트래킹할지는 프로젝트가 정한다. 킷은 gitignore 하지 않는다 — 병렬 워커가
-  계획 원문을 봐야 한다.
+- `docs/plans/` 를 트래킹할지는 프로젝트가 정한다. 킷은 `.gitignore` 를 바꾸지 않는다.
 
 ## frontmatter — 키 이름 고정
 
@@ -36,7 +35,7 @@ size: medium            # small | medium | large
 | `done` | `auto-dev` 가 검증 통과 후 |
 
 **활성 계획** = `docs/plans/*/plan.md` 중 `status` 가 `done` 이 아닌 것.
-`status` 쓰기는 **메인 세션만** 한다(`rules/parallel-worktree.md` — 상태는 단일 writer).
+`status` 쓰기는 **메인 세션만** 한다(상태는 단일 writer).
 
 ## 본문 절 — 이 순서
 
@@ -48,7 +47,7 @@ size: medium            # small | medium | large
 - `## 완료 조건` — **실행 가능한 명령**(종료코드로 판정)과 그 짝인 **게이트 약화 0** 확인. 절차 SSOT: `elicitation.md` §5.
 - `## 검증 결과` — `auto-dev` 가 끝에 추가한다. 계획 단계에서는 만들지 않는다.
 
-루프는 요약이 아니라 **이 파일 원문**을 다시 읽는다(`rules/loop-engineering.md` 재앵커).
+루프는 요약이 아니라 **이 파일 원문**을 다시 읽는다(`rules/loop-engineering.md`).
 
 ## 예시
 

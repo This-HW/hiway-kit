@@ -2,18 +2,19 @@
 
 > Turn any task into production-ready code. Specialized agents handle planning, implementation, code review, and security scanning for any stack.
 
-## This edition
+## What it ships
 
-This is the edition for Anthropic's directory. It ships skills, agents and the rule files they refer to.
-It has no hooks, no scripts and no MCP server, and nothing loads the rule files automatically.
+Skills, agents and the rule files they refer to. No hooks, no scripts and no MCP server, and nothing loads
+the rule files automatically.
 
 The four agents that edit code and docs (`implement-code`, `fix-bugs`, `write-tests`, `sync-docs`) work
 in your working tree, return their changes without committing and run one at a time. `git-workflow` runs
 the git operations you ask for, including commits; it rewrites or deletes history only when you ask for
-exactly that.
+exactly that. `/plan-task` shows you the plan before anything is implemented, and `/auto-dev` asks before it
+commits or starts another plan.
 
 `/agent-creator` and `/skill-forge` write into your project only after you have seen and approved the text.
-`/control-loop` and `/cross-engine-review` ask before they open or message another session.
+`/multi-perspective-review` asks before it starts its reviewers.
 
 ## Try it
 
@@ -26,7 +27,7 @@ exactly that.
 
 ## Key Skills
 
-A selection below, auto-discovered from `skills/` (not hand-listed here).
+The table lists the main ones.
 
 For Claude Code name collisions, use `/hiway-kit:<name>`.
 
@@ -38,7 +39,7 @@ For Claude Code name collisions, use `/hiway-kit:<name>`.
 | `/hiway-kit:debug`          | Diagnose an error, fix it, confirm the fix               |
 | `/test`                     | Run tests and fix failures                               |
 | `/multi-perspective-review` | Multi-perspective deliberation, consensus-driven         |
-| `/web-research`             | Research with the search and docs tools you have         |
+| `/web-research`             | Research on the public web, with cited sources           |
 | `/agent-creator`            | Create a project agent (`.claude/agents/`) after you approve it |
 
 ## Agents
@@ -53,18 +54,13 @@ For Claude Code name collisions, use `/hiway-kit:<name>`.
 
 ## What it runs
 
-This edition registers no hooks and ships no scripts and no MCP server. Its skills and agents use the
-tools Claude Code already has, for example to run your project's own tests and linters, under your
-permission settings. The publisher receives no data from it.
+The skills and agents use the tools Claude Code already has, for example to run your project's own tests
+and linters, under your permission settings. The publisher receives no data.
 
 These parts reach outside your machine, beyond Claude Code itself:
 
-- `/web-research` and the `research-external` agent send search queries and fetch pages with Claude Code's
-  web tools, or with search servers you have connected.
-- `/context-audit` opens the official documentation of the coding tools it checks.
-- `/cross-engine-review`, and `/control-loop` when a worker runs on another coding agent (for example Codex),
-  hand work to that agent. It can read your repository and sends what it reads to its own provider. Both start
-  only after you approve.
+- `/web-research` and the `research-external` agent search the web and read public pages with Claude Code's
+  own web tools. They are told to keep your code, secrets and internal names out of the search terms.
 - `git-workflow` and the pull request option of `/auto-dev` contact your git remote when you ask for it.
 - Your project's own commands, such as tests or a dependency audit, can use the network.
 

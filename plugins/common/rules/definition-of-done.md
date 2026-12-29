@@ -15,14 +15,14 @@ FAIL 있으면 "완료" 대신 실제 상태를 증거와 함께 보고 → 수�
 **검증과 상태 변경(push·merge·release·deploy)을 한 도구 호출에 잇지 마라** — 출력을
 읽는 시점엔 이미 실행된 뒤라 게이트가 아니라 로그다. **rc 를 잃는 둘**(실측): 판정이
 stdout 에만 있다(`gh pr view` — CI 가 빨개도 exit 0) · 파이프가 삼킨다(`gate | tail` 의
-rc 는 `tail` 것이다). 둘 다 `&&` 를 통과시킨다 — `pipefail`. 상세: control-loop.
+rc 는 `tail` 것이다). 둘 다 `&&` 를 통과시킨다 — `pipefail`.
 
 ## DoD 체크리스트
 
 **기계 검사 목록은 게이트가 소유한다** — 열거하면 검사를 더할 때마다 낡는다.
 수동 attest: 스펙 전항목 · 계획 상태 · 그리고 **프로젝트에 그런 관례가 있을 때** 독립 리뷰와
 문서 반영(CHANGELOG·README 등).
-위임했다면 산출물 보존·자원 처리도 확인한다(`control-loop`). 완료 = 게이트 green + attest + 계획 `status: done`.
+위임했다면 산출물 보존·자원 처리도 확인한다. 완료 = 게이트 green + attest + 계획 `status: done`.
 
 ## Task 마감 규율
 
